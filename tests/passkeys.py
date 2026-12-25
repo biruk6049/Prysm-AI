@@ -51,6 +51,12 @@ with sync_playwright() as pw:
     owner=signup(first,'Alex')
     print("Registration, rejected cross-origin requests, terms and replay checks passed",flush=True)
     first.get_by_role('button',name='Profile').wait_for()
+    if os.getenv('PRYSM_TEST_LIVE')=='1':
+        first.locator('.plot .price strong').first.wait_for()
+        first.locator('.story').first.wait_for()
+        assert 'replay' not in first.locator('body').inner_text().lower()
+        shot(first,'dashboard')
+        print('Provider chart and ledger loaded',flush=True)
     cookie=next(x for x in first.context.cookies() if x['name']=='prysm-passkey')
     assert cookie['httpOnly'] and cookie['sameSite']=='Lax'
     saved=first.request.get(base+'/api/workspace').json()
@@ -77,11 +83,17 @@ with sync_playwright() as pw:
     assert owner!=other
     assert second.request.get(base+'/api/workspace').json().get('state',{}).get('name')!='Saved workspace'
     assert post(second,'workspace',change).status==400
-    assert post(second,'billing',{'action':'checkout'}).status in (401,403)
-    print("Mobile registration, same-name isolation and verified-email checkout boundary passed",flush=True)
+    assert post(second,'billing',{'action':'checkout'}).status==400
+    assert post(second,'billing',{'action':'checkout','receiptEmail':'not-an-email'}).status==400
+    assert post(second,'billing',{'action':'checkout','receiptEmail':'receipt@example.org','plan':'invalid'}).status==409
+    print("Mobile registration, same-name isolation and receipt validation passed",flush=True)
+    second.goto(base+'/app/billing?plan=Pro',wait_until='domcontentloaded')
+    second.get_by_text('Passkey verified',exact=False).first.wait_for()
+    assert 'stay on Free' not in second.locator('body').inner_text()
+    shot(second,'membership')
     if os.getenv('PRYSM_TEST_LOCAL_AI')=='1':
         assert second.request.get(base+'/api/usage').json()['model']=='Qwen3'
-        response=second.request.post(base+'/api/ask',data={'s':'BTC','q':'What was the closing price?','day':'2025-04-01','live':False},timeout=100000)
+        response=second.request.post(base+'/api/ask',data={'s':'BTC','q':'What was the closing price?','period':'1M'},timeout=100000)
         assert response.ok and response.json().get('facts') and response.json().get('citation'),response.status
         print('Local AI completed, grounded answer present:',bool(response.json().get('answer')),flush=True)
     browser.close()

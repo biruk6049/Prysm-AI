@@ -148,7 +148,7 @@ export function startFirebaseSession(
   ).run();
   d.prepare("INSERT INTO firebase_sessions_v1 VALUES(?,?,?,?,?,?)").run(
     digest(value),
-    firebaseConfig()!.projectId,
+    identityProject()!,
     identity.id,
     identity.email,
     identity.displayName,
@@ -157,7 +157,7 @@ export function startFirebaseSession(
   return value;
 }
 export function firebaseMember(value?: string) {
-  const project = firebaseConfig()?.projectId;
+  const project = identityProject();
   if (!project || !value || !/^[\w-]{43}$/.test(value)) return null;
   const row = db()
     .prepare(
@@ -206,4 +206,79 @@ export function saveFirebaseWorkspace(
         )
         .run(id, content);
   return result.changes ? { revision: revision + 1 } : null;
+}
+
+// Google Identity Services can run independently of Firebase. Never join accounts by email.
+export function googleWebClient() {
+  const client = process.env.GOOGLE_CLIENT_ID?.trim();
+  return client &&
+    /^\d+-[\w-]+\.apps\.googleusercontent\.com$/.test(client) &&
+    !firebaseConfig()
+    ? client
+    : null;
+}
+function identityProject() {
+  const client = googleWebClient();
+  return client ? "gis:" + client : firebaseConfig()?.projectId;
+}
+const googleKeys = createRemoteJWKSet(
+  new URL("https://www.googleapis.com/oauth2/v3/certs"),
+  {
+    [customFetch]: async (url, options) =>
+      (await request(url, {
+        dispatcher,
+        signal: options.signal,
+        redirect: "error",
+      })) as unknown as Response,
+  },
+);
+export function newGoogleChallenge() {
+  const d = db();
+  d.exec(
+    "CREATE TABLE IF NOT EXISTS google_nonces (digest TEXT PRIMARY KEY,expires INTEGER NOT NULL);DELETE FROM google_nonces WHERE expires<=unixepoch();",
+  );
+  const secret = randomBytes(32).toString("base64url");
+  const nonce = digest(secret);
+  d.prepare("INSERT INTO google_nonces VALUES(?,unixepoch()+600)").run(nonce);
+  return { secret, nonce };
+}
+export async function googleIdentity(token: string, secret: string) {
+  const client = googleWebClient();
+  if (!client || !secret || !token || token.length > 10000) return null;
+  const nonce = digest(secret);
+  if (
+    !db()
+      .prepare(
+        "DELETE FROM google_nonces WHERE digest=? AND expires>unixepoch()",
+      )
+      .run(nonce).changes
+  )
+    return null;
+  const { payload: p } = await jwtVerify(token, googleKeys, {
+    algorithms: ["RS256"],
+    issuer: ["https://accounts.google.com", "accounts.google.com"],
+    audience: client,
+    requiredClaims: ["iat", "exp", "sub", "email", "email_verified", "nonce"],
+    maxTokenAge: "10m",
+  });
+  if (
+    p.nonce !== nonce ||
+    p.aud !== client ||
+    (p.azp && p.azp !== client) ||
+    p.email_verified !== true ||
+    typeof p.email !== "string" ||
+    !p.email ||
+    !p.sub ||
+    !p.exp
+  )
+    return null;
+  return {
+    id: "google:" + client + ":" + p.sub,
+    email: p.email,
+    displayName:
+      typeof p.name === "string" && p.name.trim()
+        ? p.name.trim().slice(0, 36)
+        : "Member",
+    expires: Math.min(p.exp, Math.floor(Date.now() / 1000) + 3600),
+  };
 }

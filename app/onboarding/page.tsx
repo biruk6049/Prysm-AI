@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Brand, Theme } from "../../components/theme";
 import { safePath } from "../../lib/paths";
-import { assets, start } from "../../lib/market";
+import { assets } from "../../lib/market";
 const steps = [
   "What’s your experience?",
   "What would you like to learn?",
@@ -37,7 +37,6 @@ export default function Page() {
         state: {
           watch,
           preferences: answers,
-          day: start,
           s: watch[0],
           name: owner.user_metadata.display_name || "Member",
         },

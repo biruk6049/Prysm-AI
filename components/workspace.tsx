@@ -2,6 +2,7 @@
 import { BadgeCheck } from "lucide-react";
 import { useEffect, useState, useRef, ReactNode } from "react";
 import {
+  RefreshCw,
   LayoutDashboard,
   ChartCandlestick,
   Star,
@@ -13,9 +14,6 @@ import {
   Search,
   PanelLeft,
   ChevronDown,
-  ChevronRight,
-  ChevronLeft,
-  CalendarDays,
   Bell,
   ArrowUpRight,
   ArrowDownRight,
@@ -25,14 +23,12 @@ import {
   ChartSpline,
   Maximize2,
   Minimize2,
-  History,
   Sparkles,
   X,
   Menu,
   Check,
   Download,
   Trash2,
-  Info,
   Layers3,
 } from "lucide-react";
 import {
@@ -42,16 +38,10 @@ import {
   cash,
   percent,
   research,
-  series,
-  stats,
   source,
   windowData,
   names,
   periods,
-  minDate,
-  maxDate,
-  start,
-  Data,
   Entry,
 } from "../lib/market";
 import { Theme } from "./theme";
@@ -75,6 +65,7 @@ const pages = [
   "Help",
 ];
 const icons = [
+  RefreshCw,
   LayoutDashboard,
   ChartCandlestick,
   Star,
@@ -178,25 +169,22 @@ const defaults = {
   thread: [] as Message[],
   watch: assets.slice(0, 6),
   saved: [] as string[],
+  snapshots: {} as Record<string, Entry>,
   notes: [] as Note[],
-  day: start,
   s: "BTC",
   volume: true,
   name: "Member",
   read: false,
   period: "1M",
 };
-const blank = { id: 0, title: "", text: "", s: "BTC", day: start };
+const blank = { id: 0, title: "", text: "", s: "BTC", day: "" };
 export default function Workspace({
   plan,
-  data,
   user,
 }: {
-  data: Data;
   plan: string;
   user: Pick<User, "id" | "email" | "user_metadata">;
 }) {
-  const [mode, setMode] = useState("live");
   const [usage, showUsage] = useState<{ count: number; max: number }>();
 
   const [sync, status] = useState("Connecting…");
@@ -214,7 +202,7 @@ export default function Workspace({
   });
   const [p, setP] = useState(pStart),
     [ready, setReady] = useState(false);
-  const { watch, saved, notes, day, s, volume, name, period } = p;
+  const { watch, saved, notes, s, volume, name, period } = p;
   function update(v: Partial<typeof p>) {
     setP((prev) => ({ ...prev, ...v }));
   }
@@ -222,31 +210,34 @@ export default function Workspace({
     [modal, show] = useState(""),
     [query, search] = useState(""),
     [category, filter] = useState("All");
-  const live = mode === "live" && [0, 1, 2, 6].includes(page);
+  const today = new Date().toISOString().slice(0, 10);
   const [collapsed, collapse] = useState(false),
     [drawer, menu] = useState(false),
     [candles, candle] = useState(false);
   const [entry, read] = useState<Entry | null>(null),
-    [draft, write] = useState(blank),
-    [draftDate, pick] = useState(day);
+    [draft, write] = useState(blank);
   const [detail, showDetail] = useState(""),
     [kind, setKind] = useState("All");
   const directory = useList(!!modal || page === 1 || page === 2);
-  const expanded = live || modal === "search";
+  const expanded = !!modal;
   const hits = expanded ? findList(directory, query, kind).slice(0, 30) : [];
   const {
     feed,
     error: feedError,
     retry,
   } = useFeed(
-    !live || page !== 0
-      ? "-"
-      : [...new Set([s, ...watch.slice(0, 6)])].join(","),
+    page === 3
+      ? assets.join(",")
+      : page === 0
+        ? [...new Set([s, ...watch.slice(0, 6), ...assets.slice(0, 3)])].join(
+            ",",
+          )
+        : "-",
+    page === 3,
   );
   const { archive } = useRecords(!!feed);
   function openMarket(symbol: string) {
     go(1);
-    setMode("live");
     showDetail(symbol);
     const name = directory.find((a) => a[0] === symbol)?.[2] || symbol;
     history.replaceState(
@@ -293,7 +284,6 @@ export default function Workspace({
     route();
     const url = new URL(location.href);
     const symbol = url.searchParams.get("asset");
-    if (url.searchParams.get("mode") === "replay") setMode("replay");
     let stopped = false;
     async function restore() {
       try {
@@ -322,8 +312,7 @@ export default function Workspace({
           !Array.isArray(value.watch) ||
           !Array.isArray(value.saved) ||
           !Array.isArray(value.notes) ||
-          !value.name?.trim() ||
-          !(value.day >= minDate && value.day <= maxDate)
+          !value.name?.trim()
         )
           throw Error();
         lastSaved.current = JSON.stringify(value);
@@ -402,26 +391,19 @@ export default function Workspace({
     update({ s: sym });
     go(0);
   }
-  function edit(
-    n?: Note,
-    sym = s,
-    end = mode === "live" ? new Date().toISOString().slice(0, 10) : day,
-  ) {
+  function edit(n?: Note, sym = s, end = today) {
     write(n || { ...blank, s: sym, day: end });
     open("note");
   }
-  const active = stats(series(data, s, day));
-  const ticker = live ? feed?.quotes[s] : undefined;
+  const ticker = feed?.quotes[s];
   const fresh = feed?.history[s];
   const intra =
-    live && crypto(s) && periods[period] <= 30
-      ? feed?.history[s + "6"]
-      : undefined;
-  const rows = intra
+    crypto(s) && periods[period] <= 30 ? feed?.history[s + "6"] : undefined;
+  const rows = intra?.length
     ? intra.slice(-(periods[period] * 4 + 1))
-    : live && fresh
+    : fresh?.length
       ? windowData({ [s]: fresh }, s, fresh.at(-1)![0], period)
-      : windowData(data, s, day, period);
+      : [];
   if (ticker && crypto(s) && rows.length && fresh) {
     const last = rows.at(-1)!;
     if (last[0].slice(0, 10) === ticker.time.slice(0, 10))
@@ -434,9 +416,10 @@ export default function Workspace({
         last[5],
       ];
   }
-  const shown = ticker?.price ?? active.c;
-  const diff = shown - rows[0][4],
-    gain = (diff / rows[0][4]) * 100;
+  const shown = ticker?.price ?? 0;
+  const baseline = rows[0]?.[4] ?? 0;
+  const diff = shown - baseline,
+    gain = baseline ? (diff / baseline) * 100 : 0;
   const match = (v: string) =>
     v.toLowerCase().includes(query.trim().toLowerCase());
   const matches = assets.filter((v) => match(v + " " + names[v]));
@@ -447,22 +430,43 @@ export default function Workspace({
       ? match(v + " " + names[v])
       : category === "All" || (category === "Crypto") === crypto(v),
   );
+  const focus = [
+    ...new Set([s, ...watch.filter((v) => assets.includes(v)), ...assets]),
+  ];
+  const recent = (page === 3 ? list : page === 0 ? focus : []).flatMap(
+    (sym) => {
+      const bars = feed?.history[sym];
+      if (!bars?.length) return [];
+      const quote = feed?.quotes[sym];
+      const settled = bars.filter(
+        (row) =>
+          row[0] < today ||
+          (row[0] === today &&
+            !crypto(sym) &&
+            quote?.status === "Market closed"),
+      );
+      if (settled.length < 21) return [];
+      return [research({ [sym]: settled }, sym, settled.at(-1)![0])];
+    },
+  );
   const reports =
     page === 4
-      ? saved.map((id) => {
-          const [v, d] = id.split(":");
-          return research(data, v, d);
-        })
-      : (page === 0
-          ? [
-              ...new Set([
-                s,
-                ...watch.filter((v) => assets.includes(v)),
-                ...assets,
-              ]),
-            ].slice(0, 3)
-          : list
-        ).map((v) => research(data, v, day));
+      ? saved.map((id) => p.snapshots?.[id]).filter(Boolean)
+      : page === 0
+        ? recent.slice(0, 3)
+        : recent;
+  function bookmark(item: Entry) {
+    const snapshots = { ...p.snapshots };
+    if (saved.includes(item.id)) delete snapshots[item.id];
+    else snapshots[item.id] = item;
+    update({
+      snapshots,
+      saved: saved.includes(item.id)
+        ? saved.filter((id) => id !== item.id)
+        : [item.id, ...saved],
+    });
+    notify(saved.includes(item.id) ? "Insight removed" : "Insight saved");
+  }
   function nav(i: number) {
     const I = icons[i];
     return (
@@ -478,38 +482,10 @@ export default function Workspace({
       </button>
     );
   }
-  const sessions = data[s].filter((r) => r[0] >= minDate && r[0] <= maxDate);
-  const prev = sessions.findLast((r) => r[0] < active.day),
-    next = sessions.find((r) => r[0] > day);
-  const move = (delta: number) => {
-    const target = delta < 0 ? prev : next;
-    if (target) update({ day: target[0] });
-  };
   const latest = archive?.rows.find((v) => JSON.parse(v.body).s === s);
-  const datePicker = (
-    <div className="datecontrol row">
-      <button
-        className="datebtn row"
-        onClick={() => {
-          pick(day);
-          open("date");
-        }}
-      >
-        <CalendarDays />
-        {date(day)}
-        <ChevronDown size={15} />
-      </button>
-      <Icon title="Previous day" onClick={() => move(-1)}>
-        <ChevronLeft />
-      </Icon>
-      <Icon title="Next day" onClick={() => move(1)}>
-        <ChevronRight />
-      </Icon>
-    </div>
-  );
   function line(v: string, mini = false) {
     if (!assets.includes(v))
-      return live ? (
+      return (
         <div className="marketrow mini" key={v}>
           <button className="ticker" onClick={() => openMarket(v)}>
             <Coin s={v} />
@@ -518,41 +494,18 @@ export default function Workspace({
           <span>{feed?.quotes[v] ? cash(feed.quotes[v].price) : "—"}</span>
           <span>{feed?.quotes[v] ? percent(feed.quotes[v].change) : "—"}</span>
         </div>
-      ) : null;
-    const a = series(data, v, day),
-      m = stats(a),
-      points = windowData(data, v, day, "1W");
+      );
     const current = feed?.quotes[v];
-    if (live && current) {
-      m.c = current.price;
-      m.change = current.change;
-    }
-    const chart = live
-      ? (feed?.history[v]?.slice(-26) ?? [])
-      : points.length > 45
-        ? points.filter(
-            (_, i) =>
-              i % Math.ceil(points.length / 42) === 0 ||
-              i === points.length - 1,
-          )
-        : points.length < 12
-          ? a.slice(-20)
-          : points;
+    const chart = feed?.history[v]?.slice(-26) ?? [];
     return (
       <div key={v} className={"marketrow " + (mini ? "mini" : "")}>
         <button
           className="ticker"
           onClick={() => select(v)}
           title={
-            live
-              ? current
-                ? current.provider +
-                  " · " +
-                  current.time +
-                  " · " +
-                  current.status
-                : "Quote unavailable"
-              : source(v) + " · " + date(m.day) + " · Daily change"
+            current
+              ? [current.provider, current.time, current.status].join(" · ")
+              : "Quote unavailable"
           }
         >
           <span className="row identity">
@@ -568,25 +521,24 @@ export default function Workspace({
             </small>
           )}
           {chart.length ? (
-            <Spark values={chart.map((r) => r[4])} positive={m.change >= 0} />
+            <Spark
+              values={chart.map((r) => r[4])}
+              positive={(current?.change ?? 0) >= 0}
+            />
           ) : (
             <span />
           )}
           <span className="numbers">
-            <b>{live && !current ? "—" : cash(m.c)}</b>
-            <small className={m.change >= 0 ? "up" : "down"}>
-              {live && !current
+            <b>{!current ? "—" : cash(current.price)}</b>
+            <small className={(current?.change ?? 0) >= 0 ? "up" : "down"}>
+              {!current
                 ? feed
                   ? "Unavailable"
                   : "Loading"
-                : percent(m.change)}
+                : percent(current.change)}
             </small>
           </span>
-          {!mini && (
-            <small className="marketdate">
-              {live ? current?.time : date(m.day)}
-            </small>
-          )}
+          {!mini && <small className="marketdate">{current?.time}</small>}
         </button>
         {!mini && (
           <Icon
@@ -612,7 +564,7 @@ export default function Workspace({
     );
   }
   function plot(full: boolean) {
-    if (live && (!fresh || !ticker))
+    if (!rows.length || !ticker)
       return (
         <div className="panel plot">
           {feedError || feed ? (
@@ -673,13 +625,13 @@ export default function Workspace({
         <div className="row between controls">
           <div className="row periods">
             {Object.keys(periods)
-              .filter((v) => !live || v !== "1Y" || !crypto(s))
+              .filter((v) => v !== "1Y" || !crypto(s))
               .map((v) => (
                 <button
                   key={v}
                   className={
                     period === v ||
-                    (live && crypto(s) && period === "1Y" && v === "All")
+                    (crypto(s) && period === "1Y" && v === "All")
                       ? "chosen"
                       : ""
                   }
@@ -716,16 +668,14 @@ export default function Workspace({
         <Chart rows={rows} candles={candles} volume={volume} />
         <div className="source row between">
           <span>
-            {ticker ? (
+            {
               <>
                 {ticker.provider} · {ticker.time} · {ticker.status}
                 <br />
                 {intra ? "6h chart" : "Daily chart"} · {source(s)} through{" "}
                 {date(rows.at(-1)![0])}
               </>
-            ) : (
-              source(s) + " · " + date(active.day) + (crypto(s) ? " UTC" : "")
-            )}
+            }
           </span>
           <button
             className="row"
@@ -762,7 +712,7 @@ export default function Workspace({
         <Icon
           title={checked ? "Unsave insight" : "Save insight"}
           active={checked}
-          onClick={() => toggle("saved", e.id)}
+          onClick={() => bookmark(e)}
         >
           <Bookmark fill={checked ? "currentColor" : "none"} />
         </Icon>
@@ -870,23 +820,16 @@ export default function Workspace({
               {plan}
             </a>
             <Theme />
-            <button
-              className="replay row"
-              onClick={() => {
-                if (page === 3) {
-                  setMode("live");
-                  go(0);
-                } else {
-                  setMode(mode === "live" ? "replay" : "live");
-                  if (![0, 1, 2, 6].includes(page)) go(0);
-                }
-              }}
-              title="Switch between latest quotes and archive"
-            >
-              <i />
-              {mode === "live" && page !== 3 ? "Latest" : "Replay mode"}
-              <ChevronDown size={13} />
-            </button>
+            {page === 0 && (
+              <button
+                className="quoteRefresh row"
+                onClick={retry}
+                title="Refresh market data"
+              >
+                <RefreshCw size={14} />
+                Refresh
+              </button>
+            )}
             <span className={"bell " + (p.read ? "" : "dot")}>
               <Icon
                 title="Notifications"
@@ -919,53 +862,17 @@ export default function Workspace({
         <div className="content">
           <div className="row between heading">
             <h1>{page === 0 ? "Market overview" : pages[page]}</h1>
-            {live ? (
-              <button
-                className="datebtn row archivebtn"
-                onClick={() => setMode("replay")}
-              >
-                <History />
-                Market replay
-              </button>
-            ) : page < 4 || page === 6 ? (
-              datePicker
-            ) : page === 5 ? (
+            {page === 5 ? (
               <button className="primary" onClick={() => edit()}>
                 <Plus />
                 New note
               </button>
             ) : null}
           </div>
-          {live && feedError && (
+          {[0, 3].includes(page) && feedError && (
             <button className="down" onClick={retry}>
               Refresh failed. Prices may be stale. Retry
             </button>
-          )}
-          {!live && [0, 6].includes(page) && (
-            <div className="sessionstrip row between">
-              <span>
-                Replay · {s} · {date(active.day)}
-              </span>
-              <div className="row">
-                <button
-                  onClick={() => move(-1)}
-                  disabled={!prev}
-                  aria-label="Previous session"
-                >
-                  <ChevronLeft size={17} />
-                </button>
-                <button
-                  onClick={() => move(1)}
-                  disabled={!next}
-                  aria-label="Next session"
-                >
-                  <ChevronRight size={17} />
-                </button>
-                <button className="quietlink" onClick={() => setMode("live")}>
-                  Back to latest
-                </button>
-              </div>
-            </div>
           )}
           {page === 0 && (
             <div className="overview">
@@ -980,10 +887,7 @@ export default function Workspace({
                 {watch.length ? (
                   <>
                     <div className="watchrows">
-                      {watch
-                        .filter((v) => live || assets.includes(v))
-                        .slice(0, 6)
-                        .map((v) => line(v, true))}
+                      {watch.slice(0, 6).map((v) => line(v, true))}
                     </div>
                     <button className="view row" onClick={() => go(2)}>
                       View watchlist <ArrowRight size={16} />
@@ -997,16 +901,7 @@ export default function Workspace({
               </section>
             </div>
           )}
-          {page === 3 && (
-            <div className="sessionstrip row between">
-              <span>Replay archive · {date(day)}</span>
-              <a className="quietlink" href="/scorecard">
-                Live records →
-              </a>
-            </div>
-          )}
-          {live &&
-            [1, 2].includes(page) &&
+          {[1, 2].includes(page) &&
             (detail && page === 1 ? (
               <InstrumentView
                 key={detail}
@@ -1025,7 +920,7 @@ export default function Workspace({
                 open={openMarket}
               />
             ))}
-          {!live && [1, 2, 3].includes(page) && (
+          {page === 3 && (
             <div className="row between toolbar">
               <div className="field row">
                 <Search size={17} />
@@ -1036,12 +931,7 @@ export default function Workspace({
                   aria-label="Find an asset"
                 />
               </div>
-              {page === 2 ? (
-                <button className="primary" onClick={() => open("watch")}>
-                  <Plus />
-                  Add assets
-                </button>
-              ) : (
+              {
                 <div className="periods row">
                   {["All", "Crypto", "US stocks"].map((v) => (
                     <button
@@ -1053,41 +943,10 @@ export default function Workspace({
                     </button>
                   ))}
                 </div>
-              )}
+              }
             </div>
           )}
-          {!live && [1, 2].includes(page) && (
-            <section className="panel table">
-              {!!list.length ? (
-                <>
-                  <div className="tablehead">
-                    <span>Asset</span>
-                    <span className="markettype">Market</span>
-                    <span>Trend</span>
-                    <span>Price / 1D</span>
-                    <span className="marketdate">Session</span>
-                  </div>
-                  {list.map((v) => line(v))}
-                  <small>
-                    {live
-                      ? "USD · Coinbase 24-hour changes and Nasdaq session changes · Quotes refresh every 30 seconds and may be delayed."
-                      : "Prices in USD · Coinbase Exchange and Stock Analysis · Last available close"}
-                  </small>
-                </>
-              ) : (
-                empty(
-                  "No assets to display",
-                  page === 2 ? "Manage watchlist" : "Reset filters",
-                  () => {
-                    search("");
-                    filter("All");
-                    if (page === 2) open("watch");
-                  },
-                )
-              )}
-            </section>
-          )}
-          {page === 0 && live && latest && (
+          {page === 0 && latest && (
             <details className="ledgerfold">
               <summary className="row between">
                 <span className="row">
@@ -1105,16 +964,24 @@ export default function Workspace({
               {page === 0 && (
                 <div className="row between subsection">
                   <h2>
-                    Reasoning Ledger{" "}
-                    {live && <small> · Replay · {date(day)}</small>}
+                    Reasoning Ledger <small> · Latest completed sessions</small>
                   </h2>
                   <button className="link row" onClick={() => go(3)}>
                     View all <ArrowRight size={16} />
                   </button>
                 </div>
               )}
+              {page === 3 && (
+                <p className="ledgerCaption">
+                  Latest completed sessions · Prices in USD
+                </p>
+              )}
               {reports.length ? (
                 <div className="cards">{reports.map(card)}</div>
+              ) : page !== 4 && !feed && !feedError ? (
+                <p role="status">Loading session data…</p>
+              ) : page !== 4 && (!query || feedError) ? (
+                empty("Session data unavailable", "Retry", retry)
               ) : (
                 empty(
                   page === 4
@@ -1156,8 +1023,6 @@ export default function Workspace({
             <Reader
               owner={user.id}
               s={s}
-              live={live}
-              day={day}
               period={period}
               initial={p.thread}
               saveThread={(thread) => update({ thread })}
@@ -1167,7 +1032,7 @@ export default function Workspace({
                   title: v.q.slice(0, 100),
                   text: [v.a, v.facts, v.citation].join("\n"),
                   s: v.s || s,
-                  day: v.day || day,
+                  day: v.day || today,
                 })
               }
               switchAsset={() => open("asset")}
@@ -1244,10 +1109,9 @@ export default function Workspace({
             <section className="panel info">
               <h2>Exploring Prysm</h2>
               <p>
-                Use the calendar to replay any day in 2024 or 2025. Pick a
-                symbol to change the chart. Use the arrow keys on the chart to
-                inspect an interval, or press Ctrl / ⌘ + K to find another
-                asset.
+                Pick a symbol to change the chart. Use the arrow keys on the
+                chart to inspect an interval, or press Ctrl / ⌘ + K to find
+                another asset.
               </p>
               <h3>How to read the data</h3>
               <p>
@@ -1259,15 +1123,15 @@ export default function Workspace({
               </p>
               <h3>Where the numbers come from</h3>
               <p>
-                Crypto prices are archived Coinbase Exchange USD candles in UTC.
-                US equity prices are historical Stock Analysis session closes.
-                Available data starts in October 2023. Chart ranges are limited
-                to this archive.
+                Quotes come from Coinbase and Nasdaq, with Kraken or Stock
+                Analysis as backups. The source and timestamp appear under the
+                chart. The ledger uses the latest completed daily candles, so it
+                can differ from the current price.
               </p>
               <h3>Research and privacy</h3>
               <p>
                 The Ledger uses descriptive rules applied to historical prices
-                and volume. The Analyst runs on the server. Live mode requests
+                and volume. The Analyst runs on the server. Prysm requests
                 Coinbase ticks and checks Nasdaq every 30 seconds. The chart
                 uses six-hour or daily candles and can lag the latest quote.
                 Notes sync to your verified account. Export them in Settings
@@ -1275,11 +1139,6 @@ export default function Workspace({
               </p>
             </section>
           )}
-          <footer>
-            <Info size={14} />
-            For education only. Quotes may be delayed. Trading involves risk of
-            loss.
-          </footer>
         </div>
       </main>
       {modal === "full" && (
@@ -1390,47 +1249,17 @@ export default function Workspace({
           )}
         </Modal>
       )}
-      {modal === "date" && (
-        <Modal name="Market replay" close={close}>
-          <p>
-            Explore historical sessions from January 2024 through December 2025.
-            Stock prices use the last available close.
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setMode("replay");
-              update({ day: draftDate });
-              close();
-            }}
-          >
-            <label>
-              Replay date
-              <input
-                type="date"
-                aria-label="Replay date"
-                required
-                min={minDate}
-                max={maxDate}
-                value={draftDate}
-                onChange={(e) => pick(e.target.value)}
-              />
-            </label>
-            <button className="primary">Apply date</button>
-          </form>
-        </Modal>
-      )}
       {modal === "alerts" && (
         <Modal name="Notifications" close={close}>
           <div className="options">
             <button onClick={() => go(3)}>
               <BookOpen />
-              Ledger for {date(day)}
+              Latest ledger entries
               <ArrowRight />
             </button>
             <button onClick={() => go(8)}>
-              <History />
-              How market replay works
+              <CircleHelp />
+              How market updates work
               <ArrowRight />
             </button>
           </div>
@@ -1500,17 +1329,15 @@ export default function Workspace({
             {entry.context} Prices and volume alone cannot establish what caused
             a move.
           </p>
-          <small>{source(entry.s)} · Historical data · USD</small>
+          <small>{source(entry.s)} · Completed session · USD</small>
           <div className="buttons row">
             <button
               className="primary"
               onClick={() => {
-                setMode("replay");
-                update({ day: entry.end });
                 select(entry.s);
               }}
             >
-              View chart
+              View latest chart
             </button>
             <button
               className="secondary"
@@ -1520,7 +1347,7 @@ export default function Workspace({
             </button>
             <Icon
               title="Bookmark"
-              onClick={() => toggle("saved", entry.id)}
+              onClick={() => bookmark(entry)}
               active={saved.includes(entry.id)}
             >
               <Bookmark

@@ -156,6 +156,14 @@ assert.equal(
   "Verified",
 );
 assert.equal(m.access("late", expiration + 1000).plan, "Pro");
+init();
+const device = "passkey:verified-device";
+const receipt = "reader@example.org";
+const order = await m.startCheckout(device, receipt, pro, now);
+await assert.rejects(m.verifyPayment(order.ref, receipt, now), /not found/);
+assert.equal(await check(order.ref, device), "Verified");
+assert.equal(m.access(device, now).plan, "Pro");
+assert.equal(m.access(receipt, now).plan, "Free");
 agent.assertNoPendingInterceptors();
 await agent.close();
 console.log(

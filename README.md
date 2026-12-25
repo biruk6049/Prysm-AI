@@ -1,6 +1,6 @@
 # Prysm · Market education workspace
 
-Prysm is a Next.js app for exploring market data, reading charts and keeping research notes. New accounts can use a passkey without an email provider. Google and email sign-in require an authorized Firebase project. Original Supabase accounts stay separate.
+Prysm is a Next.js app for exploring market data, reading charts and keeping research notes. New accounts can use a passkey without an email provider. Google sign-in supports a direct Google web client or Firebase. Email sign-in uses Supabase or Firebase. Original Supabase accounts stay separate.
 
 ## Run with passkeys
 
@@ -17,8 +17,14 @@ Open [signup](http://localhost:3000/signup) in a full browser tab. Choose **Crea
 - Set PRYSM_ORIGIN to the exact trusted HTTPS origin before deploying. The local exception is http://localhost with its port. Each hostname has a separate passkey scope. Users need to enroll again on a different hostname.
 - Use a persistent SQLite database on a single server. Protect PRYSM_DB and backups. Each passkey creates its own account. Reusing a name does not link two accounts. There is no email recovery for a lost passkey. Use a trusted, synced passkey manager.
 - Verification requires a device PIN, biometric check or equivalent. The browser sends a public credential and signed assertions. One-time challenges expire after three minutes. Sessions expire after 24 hours and are revoked on sign-out.
-- Passkeys open separate Free workspaces. An existing subscription stays with its original account. Paid checkout requires a verified email account.
+- Each passkey opens a separate workspace. With checkout enabled, enter an email address for the Chapa receipt. The plan remains attached to the verified passkey account. This address cannot restore access, link accounts or transfer subscriptions.
 - Keep configuration files, local databases, private keys and model weights out of source control. The /api/source archive route is only for the private owner preview. Leave PRYSM_SOURCE_ARCHIVE unset in deployments.
+
+## Direct Google sign-in
+
+1. Set up branding and audience in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Create a Web application OAuth client. Add the exact PRYSM_ORIGIN under Authorized JavaScript origins. Use a domain you control in production. Add authorized test users if required.
+2. Set GOOGLE_CLIENT_ID in the server environment to the public web client ID ending in .apps.googleusercontent.com and restart. No Google client secret is required for this option. Leave the Firebase settings blank. A complete Firebase configuration takes precedence.
+3. Check both /signup and /login in a full browser tab. Google Identity Services sends a signed ID token. The server checks the signature, issuer, audience, age, expiration, one-time challenge and verified email. The session expires within an hour and sign-out revokes it. The workspace is identified by Google client and subject. Keep using the same provider and client to retain access.
 
 ## Optional Google and email authentication with Firebase
 
@@ -62,7 +68,7 @@ Apply supabase/migrations/001_workspaces.sql once for a new project. The private
 
 Provider references are [Supabase Google OAuth](https://supabase.com/docs/guides/auth/social-login/auth-google), [email templates](https://supabase.com/docs/guides/auth/auth-email-templates) and [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
 
-Supabase sessions use server-managed HTTP-only cookies, marked Secure on HTTPS. Every member needs a confirmed email. Supabase verifies the identity for protected server requests. The server stores daily usage counts in SQLite against the verified account ID. The private workspace holds onboarding answers, notes, watchlists, bookmarks and up to 30 saved question-and-answer pairs. A revision check protects against overwrites from another session. Export a backup from Settings before resetting data.
+Supabase sessions use server-managed HTTP-only cookies, marked Secure on HTTPS. Supabase members need a confirmed email. Supabase verifies the identity for protected server requests. The server stores daily usage counts in SQLite against the verified account ID. The private workspace holds onboarding answers, notes, watchlists, bookmarks and up to 30 saved question-and-answer pairs. A revision check protects against overwrites from another session. Export a backup from Settings before resetting data.
 
 ### AI
 
@@ -91,11 +97,11 @@ Visit http://localhost:3000. For development use npm run dev. The source downloa
 
 ## Data and trust
 
-The directory refreshes on the first request and daily while the server runs. Active Coinbase USD products and Nasdaq screener stocks are kept in the SQLite assets table. The first 16 archive symbols appear while a new server loads listings. Class shares use dots. For backwards compatibility the original crypto instruments retain short internal IDs, with a provider symbol such as BTC-USD. Other coins use the full USD pair. Colliding US stock names use a .US suffix. The browser mounts only the current results page and fetches those prices. Volume, price and change sorting and mover filters are local to that page.
+The directory refreshes on the first request and daily while the server runs. Active Coinbase USD products and Nasdaq screener stocks are kept in the SQLite assets table. The initial 16 symbols appear while a new server loads listings. Class shares use dots. For backwards compatibility the original crypto instruments retain short internal IDs, with a provider symbol such as BTC-USD. Other coins use the full USD pair. Colliding US stock names use a .US suffix. The browser mounts only the current results page and fetches those prices. Volume, price and change sorting and mover filters are local to that page.
 
-A shared Coinbase WebSocket tracks visible symbols. Server-sent events sample new crypto prices once per second. The single-process hub uses memory for current prices and cached history. Run one Node worker. Nasdaq stock snapshots refresh every 30 seconds and can be delayed. The preview does not require Redis or Alpaca. No feed guarantees a different quote on every update. The landing window includes a dated Coinbase daily series for first paint while the live connection starts. Crypto quotes use Coinbase Exchange, with a Kraken UTC-day fallback. US stock quotes use Nasdaq. The change interval, source and timestamp can differ between providers. The price chart uses Coinbase candles and Stock Analysis daily US stock history. Quote timestamps can be more recent than the end of the chart. Market data can be delayed or unavailable.
+A shared Coinbase WebSocket tracks visible symbols. Server-sent events sample new crypto prices once per second. The single-process hub uses memory for current prices and cached history. Run one Node worker. Nasdaq stock snapshots refresh every 30 seconds and can be delayed. The preview does not require Redis or Alpaca. No feed guarantees a different quote on every update. The landing page waits for provider data. Failed requests show an unavailable state with a retry option. Crypto quotes use Coinbase Exchange, with a Kraken UTC-day fallback. US stock quotes use Nasdaq. The change interval, source and timestamp can differ between providers. The price chart uses Coinbase candles and Stock Analysis daily US stock history. Quote timestamps can be more recent than the end of the chart. Market data can be delayed or unavailable.
 
-The replay archive covers 2024 and 2025 with earlier context starting October 2023. Replay is limited to the original 16-symbol archive. Each row stores time, open, high, low, close and volume. The Analyst restricts historical answers to the selected cutoff. The Reasoning Ledger summarizes historical sessions. The data scorecard counts hourly snapshots collected as people view the app. It does not track trades or publish performance claims.
+The dashboard and Analyst request current provider observations. A closed exchange can show its latest close. The Reasoning Ledger summarizes completed daily sessions. Previously saved bookmarks are preserved as dated snapshots. Legacy files are used to recover those saved entries only. The data scorecard counts hourly snapshots collected as people view the app.
 
 The SQLite database prysm.sqlite stores public market records and usage counters. The archive records at most one snapshot per symbol per UTC hour. Database triggers reject edits and deletions. Verify Lock recomputes the SHA-256 digest of the exact saved record in the browser. This checks consistency with the saved fingerprint, not source accuracy or protection against a database administrator. Retain this database on persistent storage. Use PRYSM_DB to override its path.
 
@@ -117,7 +123,7 @@ Prices are set independently in lib/billing.ts. Review the proposed ETB prices b
 
 ### Hosted payments
 
-The private preview has checkout disabled. For a live installation, the merchant must supply an HTTPS PRYSM_ORIGIN, server-only CHAPA_SECRET_KEY and CHAPA_WEBHOOK_SECRET, plus CHAPA_CURRENCIES containing only the enabled currencies (ETB, USD or both separated by a comma). Configure body-signed Chapa notifications for /api/webhooks/chapa on the public origin. Keep payment credentials out of client settings, archives and logs. The hosted payment page controls availability of CBE, Telebirr, other Ethiopian banks, Visa and Mastercard. The UI shows the method reported by Chapa, which may be a generic card label.
+The private preview has checkout disabled. For a live installation, the merchant must supply a publicly reachable HTTPS PRYSM_ORIGIN, server-only CHAPA_SECRET_KEY and CHAPA_WEBHOOK_SECRET, plus CHAPA_CURRENCIES containing only the enabled currencies (ETB, USD or both separated by a comma). Configure body-signed Chapa notifications for /api/webhooks/chapa on the public origin. Keep payment credentials out of client settings, archives and logs. The hosted payment page controls availability of CBE, Telebirr, other Ethiopian banks, Visa and Mastercard. The UI shows the method reported by Chapa, which may be a generic card label.
 
 Each browser return, callback or signed notification triggers a server-side check of the payment reference, live mode, status, currency and exact amount. A redirect cannot activate a plan. A verified refund or reversal revokes the applicable term. A pending checkout link expires locally after one hour. Check the original transaction before paying again. Conflicting confirmations are marked for manual review. Reconcile these against the merchant records before resolving any discrepancy.
 
@@ -125,9 +131,9 @@ The private SQLite file includes membership and payment references, temporary ch
 
 ## Testing
 
-Run node tests/openai.mjs for an offline OpenAI contract check. For passkey tests run a separate server using PRYSM_ORIGIN=http://localhost:3210 and an isolated PRYSM_DB, then run python tests/passkeys.py with Chromium and Python Playwright. Passkey tests create real credentials on a virtual authenticator in the isolated database. Set PRYSM_TEST_LOCAL_AI=1 only with the local model installed.
+Run node tests/openai.mjs for an offline OpenAI contract check. For passkey tests run a separate server using PRYSM_ORIGIN=http://localhost:3210 and an isolated PRYSM_DB, then run PRYSM_TEST_LIVE=1 python tests/passkeys.py with Chromium and Python Playwright. Passkey tests create real credentials on a virtual authenticator in the isolated database. Set PRYSM_TEST_LOCAL_AI=1 only with the local model installed.
 
-Run node tests/firebase.mjs for offline Firebase token, verification, session and workspace isolation tests. Run node tests/memberships.mjs for isolated payment checks with network access disabled and an in-memory database. Run npm run build, npm run typecheck and npm run lint. With the production server running, run python tests/verified.py and python tests/account.py with Python Playwright and Chromium. PRYSM_URL defaults to http://localhost:3000. These checks never request email. After the app records at least one quote, run node tests/records.mjs for numerical, replay and snapshot checks. tests/isolation.sql checks row visibility in a rollback-only transaction.
+Run node tests/google.mjs for direct Google authentication checks. Run node tests/firebase.mjs for offline Firebase token, verification, session and workspace isolation tests. Run node tests/memberships.mjs for isolated payment checks with network access disabled and an in-memory database. Run npm run build, npm run typecheck and npm run lint. With the production server running, run python tests/verified.py and python tests/account.py with Python Playwright and Chromium. PRYSM_URL defaults to http://localhost:3000. These checks never request email. After the app records at least one quote, run node tests/records.mjs for numerical, replay and snapshot checks. tests/isolation.sql checks row visibility in a rollback-only transaction.
 
 ## Hosting
 

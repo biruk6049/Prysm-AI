@@ -1,4 +1,4 @@
-import { firebaseConfig } from "../../../lib/firebase-server";
+import { firebaseConfig, googleWebClient } from "../../../lib/firebase-server";
 import { notFound } from "next/navigation";
 import { readFileSync } from "node:fs";
 import { Public } from "../../../components/public";
@@ -40,10 +40,31 @@ export default async function Page() {
           Recheck
         </a>
       </div>
+      <section className="authStep">
+        <small>
+          GOOGLE SIGN-IN · {googleWebClient() ? "CONFIGURED" : "OPTIONAL"}
+        </small>
+        <h2>Connect Google directly</h2>
+        <p>
+          For Google signup and sign-in without Firebase, configure your brand
+          and audience in Google Auth Platform. Create an OAuth client of type
+          Web application and add this exact origin.
+        </p>
+        <CopyValue label="Authorized JavaScript origin" value={host} />
+        <p>
+          Set GOOGLE_CLIENT_ID on the server to the public client ID ending in
+          .apps.googleusercontent.com and restart Prysm. No client secret is
+          needed. Use a domain you control for launch.
+        </p>
+        <Link to="https://console.cloud.google.com/auth/clients">
+          Open Google Auth Platform
+        </Link>
+      </section>
       <p>
-        Connect Firebase Authentication for Google and email sign-in. Accounts
-        on Supabase keep their original sign-in and workspace. This page never
-        asks for passwords or server keys.
+        Alternatively, configure Firebase below for Google and email sign-in.
+        Firebase takes precedence when connected. Accounts stay with their
+        original provider. Use your existing passkey to return to a passkey
+        workspace.
       </p>
       <section className="authStep">
         <small>01 / FIREBASE</small>

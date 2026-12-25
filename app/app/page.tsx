@@ -1,5 +1,4 @@
 import { access } from "../../lib/billing";
-import { readFileSync, readdirSync } from "node:fs";
 import Workspace from "../../components/workspace";
 import { redirect } from "next/navigation";
 import { client, verifiedMember } from "../../lib/account";
@@ -16,13 +15,5 @@ export default async function Home() {
           : "Member",
     },
   };
-  const data = Object.fromEntries(
-    readdirSync("public")
-      .filter((n) => n.endsWith(".json"))
-      .map((n) => [
-        n.slice(0, -5),
-        JSON.parse(readFileSync("public/" + n, "utf8")),
-      ]),
-  );
-  return <Workspace plan={access(member.id).plan} data={data} user={user} />;
+  return <Workspace plan={access(member.id).plan} user={user} />;
 }

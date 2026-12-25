@@ -561,3 +561,18 @@
 .updatedAuth:has(.pkArea) form .primary:hover {
   border-color: var(--accent-text);
 }
+.gisLogin {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: center;
+}
+.gisLogin small {
+  display: block;
+  color: var(--steel);
+  line-height: 1.5;
+  margin-top: 6px;
+}
+.updatedAuth:has(.pkCreate) > .gisLogin {
+  display: none;
+}

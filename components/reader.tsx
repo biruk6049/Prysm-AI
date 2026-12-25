@@ -19,7 +19,7 @@ import {
   ChartSpline,
   ArrowUpRight,
 } from "lucide-react";
-import { cash, names, percent, start } from "../lib/market";
+import { cash, names, percent } from "../lib/market";
 import type { Quote } from "../lib/quotes";
 import { Coin } from "./coin";
 type Message = {
@@ -99,8 +99,6 @@ function CopyText({ text }: { text: string }) {
 }
 export function Reader({
   s = "BTC",
-  day = start,
-  live = true,
   period = "1M",
   owner,
   initial = [],
@@ -109,9 +107,7 @@ export function Reader({
   switchAsset,
 }: {
   s?: string;
-  day?: string;
   period?: string;
-  live?: boolean;
   owner: string;
   initial?: Message[];
   saveThread?: (m: Message[]) => void;
@@ -134,7 +130,7 @@ export function Reader({
     [usage, meter] = useState("");
   const recent = messages.filter((m) => m.facts).at(-1);
   const [follow, select] = useState(s);
-  useEffect(() => select(s), [s, day, live]);
+  useEffect(() => select(s), [s]);
   const input = useRef<HTMLInputElement>(null),
     ctrl = useRef<AbortController | null>(null),
     dialog = useRef<HTMLDialogElement>(null),
@@ -258,9 +254,7 @@ export function Reader({
               body: JSON.stringify({
                 q: question,
                 s: key,
-                day,
                 period,
-                live: true,
               }),
             }).then((r) => r.json());
             setResults((prev) =>
@@ -282,14 +276,14 @@ export function Reader({
         const record = {
           q: question,
           s: follow,
-          day: live ? new Date().toISOString().slice(0, 10) : day,
+          day: new Date().toISOString().slice(0, 10),
         };
         write([...messages, { ...record, a: "Checking source data…" }]);
         const response = await fetch("/api/analyst", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal,
-          body: JSON.stringify({ q: question, s: follow, live, period, day }),
+          body: JSON.stringify({ q: question, s: follow, period }),
         });
         if (response.status === 401) {
           location.assign(
@@ -531,11 +525,8 @@ export function Reader({
                 />
                 <h2>Explore {names[follow] || follow} with Prysm</h2>
                 <p>
-                  {live
-                    ? "Ask about the latest quote, or drop a chart to check its labels."
-                    : "Replay · " +
-                      day +
-                      " · Answers use data through this session."}
+                  Ask about the latest quote, or drop a chart to check its
+                  labels.
                 </p>
               </div>
             )}
@@ -559,9 +550,7 @@ export function Reader({
                 {m.summary && (
                   <div className="checkedQuote">
                     <div>
-                      <small>
-                        {m.summary.label === "Replay" ? "Close" : "Quote"}
-                      </small>
+                      <small>Quote</small>
                       <strong>{m.summary.price}</strong>
                     </div>
                     <div>
@@ -643,9 +632,7 @@ export function Reader({
                   "Explain the daily range",
                 ]
               : [
-                  live
-                    ? "Latest price for " + follow
-                    : "Explain the closing price",
+                  "Latest price for " + follow,
                   "Explain volume",
                   recent ? "Explain the chart range" : "Summarize this session",
                 ]

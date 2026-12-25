@@ -27,9 +27,6 @@ export function Public({
         <h1>{title}</h1>
         {children}
       </div>
-      <footer className="bound">
-        For education only. Trading involves risk of loss.
-      </footer>
     </div>
   );
 }
@@ -57,7 +54,7 @@ export function Menu() {
           {[
             ["Markets", "/app/markets"],
             ["AI Analyst", "/app/analyst"],
-            ["Replay", "/app?mode=replay"],
+            ["Reasoning Ledger", "/app/ledger"],
             ["Verify Lock", "/scorecard"],
             ["Data status", "/status"],
             ["Pricing", "/pricing"],

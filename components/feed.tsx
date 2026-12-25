@@ -17,7 +17,10 @@ export function useFeed(symbols = "", compact = false) {
     function attach() {
       source?.close();
       window.clearTimeout(timeout);
-      if (document.hidden) return;
+      if (document.hidden) {
+        setFeed(undefined);
+        return;
+      }
       source = new EventSource(
         "/api/stream" +
           (symbols

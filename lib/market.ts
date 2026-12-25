@@ -51,9 +51,6 @@ export function date(d: string, year = true) {
 export function shift(d: string, days: number) {
   return new Date(Date.parse(d) + days * 86400000).toISOString().slice(0, 10);
 }
-export const minDate = "2024-01-01",
-  maxDate = "2025-12-31",
-  start = "2025-05-21";
 export function series(data: Data, s: string, end: string) {
   return data[s].filter((r) => r[0] <= end);
 }
@@ -73,12 +70,7 @@ export const periods: Record<string, number> = {
 export function windowData(data: Data, s: string, end: string, period: string) {
   const day = series(data, s, end).at(-1)![0];
   const from = shift(day, -periods[period]);
-  const rows =
-    data[s + "1"] && from >= "2025-04-13" && day <= "2025-05-30"
-      ? data[s + "1"]
-      : data[s + "6"] && day < "2025-12-31" && periods[period] <= 90
-        ? data[s + "6"]
-        : data[s];
+  const rows = data[s];
   const i = rows.findLastIndex((r) => r[0].slice(0, 10) <= from);
   return rows.slice(Math.max(i, 0)).filter((r) => r[0].slice(0, 10) <= day);
 }

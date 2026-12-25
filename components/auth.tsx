@@ -1,4 +1,5 @@
 "use client";
+import { GoogleLogin } from "./google-login";
 import { Passkey } from "./passkey";
 import { useState, useEffect } from "react";
 import { AuthScene } from "./window";
@@ -34,12 +35,14 @@ export function Auth({
   firebase = null,
   legacy = false,
   showOriginal = true,
+  googleClient = null,
   initial,
 }: {
   signup?: boolean;
   firebase?: Config | null;
   legacy?: boolean;
   showOriginal?: boolean;
+  googleClient?: string | null;
   initial?: Action;
 }) {
   const [action, set] = useState<Action>(
@@ -271,6 +274,13 @@ export function Auth({
                   : "Use your saved Prysm passkey."}
               </p>
               <Passkey signup={signup} next={next} />
+              {googleClient && (
+                <GoogleLogin
+                  signup={signup}
+                  next={next}
+                  clientId={googleClient}
+                />
+              )}
               {feedback}
               <p className="authBottom">
                 <a href={(signup ? "/login" : "/signup") + suffix}>
@@ -399,31 +409,42 @@ export function Auth({
                   {(signup || signingIn) && !legacy && (
                     <>
                       <Passkey signup={signup} next={next} />
-                      {!google && <small className="r3or">or use email</small>}
+                      {googleClient && (
+                        <GoogleLogin
+                          signup={signup}
+                          next={next}
+                          clientId={googleClient}
+                        />
+                      )}
+                      {(!google || googleClient) && (
+                        <small className="r3or">or use email</small>
+                      )}
                     </>
                   )}
-                  {(signup || signingIn) && google === true && (
-                    <>
-                      <button
-                        type="button"
-                        className="secondary googleAuth"
-                        disabled={busy}
-                        onClick={() => {
-                          if (signup && !accepted) {
-                            fail(
-                              "Accept the terms below before continuing with Google.",
-                            );
-                            return;
-                          }
-                          void submit("google");
-                        }}
-                      >
-                        <GoogleMark />
-                        Continue with Google
-                      </button>
-                      <small className="r3or">or use email</small>
-                    </>
-                  )}
+                  {(signup || signingIn) &&
+                    !googleClient &&
+                    google === true && (
+                      <>
+                        <button
+                          type="button"
+                          className="secondary googleAuth"
+                          disabled={busy}
+                          onClick={() => {
+                            if (signup && !accepted) {
+                              fail(
+                                "Accept the terms below before continuing with Google.",
+                              );
+                              return;
+                            }
+                            void submit("google");
+                          }}
+                        >
+                          <GoogleMark />
+                          Continue with Google
+                        </button>
+                        <small className="r3or">or use email</small>
+                      </>
+                    )}
                   {signingIn && (
                     <div
                       className="authChoices"

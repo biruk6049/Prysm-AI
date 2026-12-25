@@ -77,7 +77,7 @@ export function Prism({
     text(r.provider + "  ·  " + r.time + "  ·  " + r.status, 390);
     text("Recorded " + moment, 465, 24);
     text("SHA-256   " + row.id, 505, 20, true);
-    text("For education only. Trading involves risk of loss.", 573, 23);
+    text("Prysm · Market snapshot", 573, 23);
     const a = document.createElement("a");
     a.href = canvas.toDataURL();
     a.download = "Prysm-" + r.s + "-" + row.id.slice(0, 8) + ".png";

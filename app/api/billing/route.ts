@@ -20,13 +20,32 @@ export async function POST(req: Request) {
   if (!validPost(req) || Number(req.headers.get("content-length")) > 2048)
     return json({ error: "Invalid request." }, 400);
   const user = await verifiedMember();
-  if (!user || !user.email) return signInRequired();
+  if (!user) return signInRequired();
   if (limited("payments:" + user.id, 20))
     return json({ error: "Please wait before checking again." }, 429);
   const b = await req.json().catch(() => null);
   try {
-    if (b?.action === "checkout")
-      return json(await startCheckout(user.id, user.email, b));
+    if (b?.action === "checkout") {
+      // A receipt address is never used for identity, access or account recovery.
+      const email: string =
+        user.email ||
+        (user.id.startsWith("passkey:") && typeof b.receiptEmail === "string"
+          ? b.receiptEmail.trim()
+          : "");
+      if (
+        !email ||
+        email.length > 254 ||
+        !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email) ||
+        Array.from(email).some(
+          (ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127,
+        )
+      )
+        return json(
+          { error: "Enter a valid email address for your payment receipt." },
+          400,
+        );
+      return json(await startCheckout(user.id, email, b));
+    }
     if (typeof b?.ref === "string") {
       if (b.action === "resume") return json({ url: resume(user.id, b.ref) });
       if (b.action === "verify") {

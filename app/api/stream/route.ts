@@ -37,7 +37,10 @@ export async function GET(req: Request) {
             full,
             !req.url.includes("compact"),
           );
-          if (full) nextHistory = Date.now() + 300000;
+          if (full)
+            nextHistory =
+              Date.now() +
+              (symbols.some((s) => !data.history[s]?.length) ? 15000 : 300000);
           if (stop) return;
           try {
             if (full && symbols.every((s) => assets.includes(s))) record(data);

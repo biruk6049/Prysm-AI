@@ -9,7 +9,7 @@ import {
   ArrowDown,
   ShieldCheck,
   Activity,
-  History,
+  Layers3,
   Star,
   ScanLine,
   BookOpen,
@@ -41,10 +41,10 @@ const features = [
     "/app/analyst",
   ],
   [
-    History,
-    "Market replay",
-    "Step through the archive one session at a time and see what was visible then.",
-    "/app?mode=replay",
+    Layers3,
+    "Reasoning Ledger",
+    "See how each asset’s latest completed session compares with its previous 20 sessions.",
+    "/app/ledger",
   ],
   [
     Star,
@@ -68,11 +68,11 @@ const features = [
 const faqs = [
   [
     "Is Prysm free?",
-    "Yes. Verify your email to start free with 60 AI questions and 10 chart uploads per day. Pro and Elite increase those limits.",
+    "Yes. Create an account to start free with 60 AI questions and 10 chart uploads per day. Pro and Elite increase those limits.",
   ],
   [
     "How is a subscription verified?",
-    "Choose ETB for CBE, Telebirr or other supported banks, or USD for international cards. Prysm checks the transaction with Chapa before activating your plan. Renewals are manual.",
+    "When checkout is enabled, Chapa lists the payment methods available for your currency and region. Prysm checks the transaction with Chapa before activating your plan. Renewals are manual.",
   ],
   [
     "How fresh are the prices?",
@@ -223,7 +223,7 @@ export default function Home({
             <div className="r3kicker">HOW IT WORKS</div>
             <h2>From signup to your first insight.</h2>
             <div className="r3stepshome">
-              {["Verify your email", "Build a watchlist", "Ask Prysm AI"].map(
+              {["Create your account", "Build a watchlist", "Ask Prysm AI"].map(
                 (t, i) => (
                   <div key={t}>
                     <small>0{i + 1}</small>
@@ -231,7 +231,7 @@ export default function Home({
                     <p>
                       {
                         [
-                          "Create a free account and open the confirmation link in your inbox.",
+                          "Save a passkey on your device or confirm your email to get started.",
                           "Pick the assets you follow. Prysm syncs your list across devices.",
                           "Explore a chart, check the source behind an answer and save it to your notebook.",
                         ][i]
@@ -296,10 +296,6 @@ export default function Home({
             <a href="/docs">Help &amp; privacy</a>
             <a href="/status">Data status</a>
             {!member && <a href="/login">Sign in</a>}
-            <small>
-              For education only. AI can make mistakes. Quotes may be delayed.
-              Trading involves risk of loss.
-            </small>
           </footer>
         </div>
       </div>

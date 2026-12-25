@@ -14,9 +14,8 @@ import {
 import { Chart } from "./chart";
 import { Coin } from "./coin";
 import { useFeed } from "./feed";
-import { cash, percent, names, crypto, Row, date } from "../lib/market";
+import { cash, percent, names, crypto, date } from "../lib/market";
 import { Price, Fresh } from "./price";
-import seed from "../lib/hero.json";
 const symbols = ["BTC", "ETH", "SOL", "NVDA", "AAPL", "TSLA", "MSFT", "XRP"];
 export function WindowFrame({
   compact = false,
@@ -31,9 +30,7 @@ export function WindowFrame({
     [open, menu] = useState(false);
   const { feed, error, retry } = useFeed(tape ? symbols.join(",") : s, true);
   const q = feed?.quotes[s],
-    history =
-      feed?.history[s] ||
-      (!feed ? (seed as unknown as Record<string, Row[]>)[s] : undefined),
+    history = feed?.history[s],
     rows = history?.filter(
       (v) =>
         Date.parse(v[0]) > Date.parse(history.at(-1)![0]) - period * 86400000,
@@ -140,7 +137,15 @@ export function WindowFrame({
                   {percent(delta)}
                 </span>
               )}
-              <small>{q ? q.status : v ? "Daily" : "Checking…"}</small>
+              <small>
+                {q
+                  ? q.status
+                  : v
+                    ? "Daily close"
+                    : error || feed
+                      ? "Unavailable"
+                      : "Checking…"}
+              </small>
             </div>
             {rows?.length ? (
               <Chart rows={rows} candles={candles} volume brand />
@@ -162,7 +167,11 @@ export function WindowFrame({
                   ? q.status === "24h" && Date.now() - q.checked < 5000
                     ? "Live"
                     : "Quote"
-                  : "Daily"}
+                  : v
+                    ? "Daily close"
+                    : error || feed
+                      ? "Unavailable"
+                      : "Loading"}
               </small>
             </div>
             {change !== undefined && v && first ? (
@@ -203,10 +212,14 @@ export function WindowFrame({
                 </small>
               </>
             ) : (
-              <p>No chart figures available.</p>
+              <p>
+                {error || feed
+                  ? "No chart figures available."
+                  : "Checking the market source…"}
+              </p>
             )}
-            {error ? (
-              <button onClick={retry}>Quotes unavailable · Retry</button>
+            {error || (feed && (!q || !rows?.length)) ? (
+              <button onClick={retry}>Retry market data</button>
             ) : (
               <a href={"/app/markets/" + s + (crypto(s) ? "-USD" : "")}>
                 Explore {s} <ArrowUpRight size={15} />

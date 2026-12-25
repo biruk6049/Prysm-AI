@@ -341,7 +341,7 @@ export function Plans({
                 {[
                   cfg.tiers[name].messages + " AI questions per day",
                   cfg.tiers[name].images + " chart uploads per day",
-                  "Live quotes and market replay",
+                  "Market quotes and daily charts",
                   "Synced watchlists and notes",
                 ].map((feature, j) => (
                   <li key={feature}>
@@ -421,6 +421,7 @@ export function Billing({
   currency: initialCurrency,
   reference,
 }: BillProps) {
+  const [receiptEmail, setReceiptEmail] = useState("");
   const [data, update] = useState(initial),
     [term, setTerm] = useState(initialTerm),
     [currency, select] = useState(initialCurrency),
@@ -451,6 +452,8 @@ export function Billing({
           term,
           currency,
           amount: total,
+          receiptEmail:
+            passkey && action === "checkout" ? receiptEmail.trim() : undefined,
           ref,
         }),
       });
@@ -591,26 +594,43 @@ export function Billing({
                 )}
                 Renew manually. No automatic charges.
               </p>
-              {passkey ? (
-                <div className="mNotice">
-                  Checkout requires a verified email account. Passkey workspaces
-                  are separate and stay on Free.
-                </div>
-              ) : cfg.available[currency] ? (
-                <button
-                  disabled={busy}
-                  className="primary"
-                  onClick={() => act("checkout")}
+              {cfg.available[currency] ? (
+                <form
+                  className="receiptForm"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!busy) void act("checkout");
+                  }}
                 >
-                  {busy ? "Opening checkout…" : "Continue to Chapa"}
-                  <ArrowUpRight size={17} />
-                </button>
+                  {passkey && (
+                    <label>
+                      Receipt email
+                      <input
+                        type="email"
+                        autoComplete="email"
+                        required
+                        maxLength={254}
+                        placeholder="you@example.com"
+                        value={receiptEmail}
+                        onChange={(e) => setReceiptEmail(e.target.value)}
+                      />
+                      <small>
+                        Chapa sends the receipt here. Your plan stays with this
+                        passkey.
+                      </small>
+                    </label>
+                  )}
+                  <button type="submit" disabled={busy} className="primary">
+                    {busy ? "Opening checkout…" : "Continue to Chapa"}
+                    <ArrowUpRight size={17} />
+                  </button>
+                </form>
               ) : (
                 <div className="mNotice">
-                  <b>Checkout unavailable</b>
+                  <b>Payments not connected</b>
                   <p>
-                    {currency} payments are awaiting merchant connection. Your
-                    current plan stays active.
+                    Prysm hasn’t enabled {currency} payments yet. Your current
+                    plan stays active.
                   </p>
                   <a className="quietlink" href="/app">
                     Go to workspace →

@@ -348,12 +348,12 @@ kbd {
 .headright {
   gap: 22px;
 }
-.replay {
+.quoteRefresh {
   color: #bfc6cd;
   font-size: 12px;
   gap: 9px;
 }
-.replay i,
+.quoteRefresh i,
 .dot:after {
   background: var(--lime);
   width: 6px;
@@ -1397,7 +1397,7 @@ hr {
   .price strong {
     font-size: 24px;
   }
-  .replay {
+  .quoteRefresh {
     font-size: 11px;
   }
 }
@@ -1499,13 +1499,13 @@ hr {
   header > div:first-child {
     gap: 6px;
   }
-  .replay {
+  .quoteRefresh {
     font-size: 11px;
   }
   .bell {
     padding-left: 3px;
   }
-  .replay {
+  .quoteRefresh {
     margin-right: 4px;
   }
   .storytop {
@@ -1516,7 +1516,7 @@ hr {
   header {
     padding: 0 10px;
   }
-  .replay {
+  .quoteRefresh {
     gap: 6px;
   }
   .bell {
@@ -2109,7 +2109,7 @@ button:disabled {
   .headright .theme {
     width: 24px;
   }
-  .replay {
+  .quoteRefresh {
     gap: 5px;
   }
   .archivebtn {
@@ -2143,7 +2143,7 @@ button:disabled {
   .tiles .spark {
     width: 32%;
   }
-  .headright .replay svg {
+  .headright .quoteRefresh svg {
     display: none;
   }
 }
@@ -2180,7 +2180,7 @@ button:disabled {
     .chat p,
     .inside p,
     form label,
-    .replay,
+    .quoteRefresh,
     .datebtn svg,
     .profile svg,
     .navitem,
@@ -2268,4 +2268,16 @@ button:disabled {
   .hero .copy p {
     max-width: 355px;
   }
+}
+
+.headright .quoteRefresh {
+  color: var(--steel);
+}
+.headright .quoteRefresh:hover {
+  color: var(--accent-text);
+}
+.ledgerCaption {
+  color: var(--steel);
+  font-size: 13px;
+  margin: 12px 0;
 }

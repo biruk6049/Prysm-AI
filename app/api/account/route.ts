@@ -2,6 +2,7 @@ import { revokePasskey, keyCookie } from "../../../lib/passkeys";
 import { cookies } from "next/headers";
 import {
   firebaseCookie,
+  googleWebClient,
   firebaseConfig,
   revokeFirebaseSession,
 } from "../../../lib/firebase-server";
@@ -29,7 +30,7 @@ export async function GET(req: Request) {
           user_metadata: { display_name: user.user_metadata.display_name },
         }
       : null,
-    google: showGoogle && (await google()),
+    google: showGoogle && (!!googleWebClient() || (await google())),
     firebase: showGoogle && !!firebaseConfig(),
     passkey: showGoogle,
   });

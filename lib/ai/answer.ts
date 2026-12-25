@@ -4,15 +4,9 @@ import { claude } from "../ai/claude";
 import {
   assets,
   names,
-  date,
-  stats,
   periods,
   shift,
   Row,
-  series,
-  maxDate,
-  minDate,
-  Data,
   source,
   percent,
   cash,
@@ -20,7 +14,6 @@ import {
 import { meter } from "../limits";
 import { supportedNumbers } from "../verify";
 import { loadFeed } from "../quotes";
-import { readFileSync } from "node:fs";
 import { getLlama, LlamaChatSession } from "node-llama-cpp";
 
 async function load() {
@@ -74,20 +67,14 @@ export async function answer(
     Number(req.headers.get("content-length")) > 2000
   )
     return Response.json({ error: "Invalid request." }, { status: 400 });
-  const {
-    q,
-    s: chosen,
-    day,
-    live,
-    period,
-  } = (await req.json().catch(() => ({}))) || {};
+  const { q, s: chosen, period } = (await req.json().catch(() => ({}))) || {};
   const mentioned =
     typeof q === "string"
       ? assets.filter((v) =>
           new RegExp("\\b(" + v + "|" + names[v] + ")\\b", "i").test(q),
         )
       : [];
-  if (live && typeof q === "string") {
+  if (typeof q === "string") {
     const list = await readyList();
     const exact = q.match(/\b[A-Z][A-Z0-9.]{1,10}(?:-USD)?\b/g) || [];
     for (const name of exact) {
@@ -119,13 +106,9 @@ export async function answer(
   if (
     typeof q !== "string" ||
     typeof s !== "string" ||
-    (live ? lookup(s)?.symbol !== s : !assets.includes(s)) ||
+    lookup(s)?.symbol !== s ||
     !q.trim() ||
-    q.length > 300 ||
-    typeof day !== "string" ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-    day < minDate ||
-    day > maxDate
+    q.length > 300
   )
     return Response.json(
       { error: "Select an asset and ask a question of up to 300 characters." },
@@ -159,9 +142,7 @@ export async function answer(
     await before;
     if (req.signal.aborted)
       return Response.json({ error: "Stopped." }, { status: 499 });
-    update(
-      live ? "Reading the latest quote…" : "Reading the recorded session…",
-    );
+    update("Reading the latest quote…");
     let price = "",
       change = "",
       rangeLabel = "",
@@ -189,7 +170,7 @@ export async function answer(
         cash(Math.max(...shown.map((r) => r[2]))) +
         ".";
     }
-    if (live) {
+    {
       const feed = await loadFeed([s]),
         v = feed.quotes[s];
       if (!v)
@@ -229,36 +210,6 @@ export async function answer(
         range(feed.history[s]);
         citation += " · " + source(s) + " daily candle " + a[0];
       }
-    } else {
-      const data: Data = {
-        [s]: JSON.parse(readFileSync("public/" + s + ".json", "utf8")),
-      };
-      const a = stats(series(data, s, day));
-      price = cash(a.c);
-      change = percent(a.change);
-      rangeLabel = cash(a.l) + " – " + cash(a.h);
-      timeLabel = "Replay";
-      facts =
-        names[s] +
-        " (" +
-        s +
-        ") " +
-        date(a.day) +
-        " close " +
-        cash(a.c) +
-        ", open " +
-        cash(a.o) +
-        ", high " +
-        cash(a.h) +
-        ", low " +
-        cash(a.l) +
-        ", daily change " +
-        percent(a.change) +
-        ", volume " +
-        Math.round(a.v).toLocaleString("en-US") +
-        ".";
-      range(series(data, s, day));
-      citation = source(s) + " · " + date(a.day);
     }
     if (req.signal.aborted)
       return Response.json({ error: "Stopped." }, { status: 499 });

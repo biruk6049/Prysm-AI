@@ -4,13 +4,43 @@ import {
 } from "../../../lib/firebase-server";
 import { readyList } from "../../../lib/directory";
 import { client, verifiedMember, json, validPost } from "../../../lib/account";
-import { assets, minDate, maxDate } from "../../../lib/market";
+import { assets, research, type Entry, type Data } from "../../../lib/market";
+import { readFileSync } from "node:fs";
+// Resolve bookmarks from older versions only when the owner opens that workspace.
+function loadBookmarks(row: {
+  revision: number;
+  state?: { saved?: string[]; snapshots?: Record<string, Entry>; day?: string };
+}) {
+  const state = row.state;
+  if (state && Array.isArray(state.saved)) {
+    const legacy: Data = {};
+    const snapshots = state.snapshots || {};
+    for (const id of state.saved) {
+      if (typeof id !== "string" || snapshots[id]) continue;
+      const [s, d] = id.split(":");
+      if (!assets.includes(s) || !/^202[45]-\d{2}-\d{2}$/.test(d)) continue;
+      try {
+        legacy[s] ??= JSON.parse(readFileSync("public/" + s + ".json", "utf8"));
+        snapshots[id] = research(legacy, s, d);
+      } catch {
+        continue;
+      }
+    }
+    state.snapshots = snapshots;
+    delete state.day;
+  }
+  return json(row);
+}
 export async function GET() {
   const db = await client(),
     user = await verifiedMember(db);
   if (!user) return json({ error: "Sign in to open a workspace." }, 401);
-  if (user.id.startsWith("firebase:") || user.id.startsWith("passkey:"))
-    return json(readFirebaseWorkspace(user.id));
+  if (
+    user.id.startsWith("google:") ||
+    user.id.startsWith("firebase:") ||
+    user.id.startsWith("passkey:")
+  )
+    return loadBookmarks(readFirebaseWorkspace(user.id));
   if (!db) return json({ error: "No workspace available." }, 503);
   const { data, error } = await db
     .from("workspaces")
@@ -19,7 +49,7 @@ export async function GET() {
     .maybeSingle();
   return error
     ? json({ error: "Could not load workspace." }, 503)
-    : json(data || { revision: 0 });
+    : loadBookmarks(data || { revision: 0 });
 }
 export async function POST(req: Request) {
   if (!validPost(req) || Number(req.headers.get("content-length")) > 1000000)
@@ -39,12 +69,14 @@ export async function POST(req: Request) {
     !state ||
     !Array.isArray(state.watch) ||
     !state.watch.every((s: string) => list?.has(s) || assets.includes(s)) ||
-    !assets.includes(state.s) ||
-    state.day < minDate ||
-    state.day > maxDate
+    !assets.includes(state.s)
   )
     return json({ error: "Invalid workspace" }, 400);
-  if (user.id.startsWith("firebase:") || user.id.startsWith("passkey:")) {
+  if (
+    user.id.startsWith("google:") ||
+    user.id.startsWith("firebase:") ||
+    user.id.startsWith("passkey:")
+  ) {
     const write = saveFirebaseWorkspace(user.id, revision, state);
     return write
       ? json(write)
