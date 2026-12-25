@@ -20,13 +20,17 @@ Open [signup](http://localhost:3000/signup) in a full browser tab. Choose **Crea
 - Each passkey opens a separate workspace. With checkout enabled, enter an email address for the Chapa receipt. The plan remains attached to the verified passkey account. This address cannot restore access, link accounts or transfer subscriptions.
 - Keep configuration files, local databases, private keys and model weights out of source control. The /api/source archive route is only for the private owner preview. Leave PRYSM_SOURCE_ARCHIVE unset in deployments.
 
-## Direct Google sign-in
+## Set up Firebase Authentication
 
-1. Set up branding and audience in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Create a Web application OAuth client. Add the exact PRYSM_ORIGIN under Authorized JavaScript origins. Use a domain you control in production. Add authorized test users if required.
-2. Set GOOGLE_CLIENT_ID in the server environment to the public web client ID ending in .apps.googleusercontent.com and restart. No Google client secret is required for this option. Leave the Firebase settings blank. A complete Firebase configuration takes precedence.
-3. Check both /signup and /login in a full browser tab. Google Identity Services sends a signed ID token. The server checks the signature, issuer, audience, age, expiration, one-time challenge and verified email. The session expires within an hour and sign-out revokes it. The workspace is identified by Google client and subject. Keep using the same provider and client to retain access.
+1. Open the [Firebase Console](https://console.firebase.google.com/). Choose or create a Prysm project on the Spark plan. Analytics is optional.
+2. Open Authentication → Sign-in method. Enable Google, choose a support address and save. Enable Email/Password as well.
+3. Add the hostname from PRYSM_ORIGIN under Authentication → Settings → Authorized domains. Omit the protocol, port and path. Use localhost for local testing.
+4. In Project settings → General → Your apps, register or select a web app. Under SDK setup and configuration → Config, copy projectId, appId and apiKey into FIREBASE_PROJECT_ID, FIREBASE_APP_ID and FIREBASE_WEB_API_KEY respectively. These public settings are separate from private OpenAI credentials. Keep the same Firebase project for returning users.
+5. Restart Prysm and test signup, sign-out and sign-in. Verify a new user in Authentication → Users. For email confirmation, use the inbox link.
 
-## Optional Google and email authentication with Firebase
+Firebase takes precedence over direct Google sign-in. Passkeys remain available. Each provider keeps its own workspace and subscription.
+
+### Alternative automated Firebase setup
 
 Install Node.js 24 and npm. Extract the ZIP and open a terminal in the Prysm folder. Run the setup from your own computer so the official Firebase CLI can open Google in your browser.
 
@@ -55,6 +59,12 @@ If you already have a Firebase project, skip the creation command. Copy .env.exa
 2. Set FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY and FIREBASE_APP_ID from the public Web SDK configuration in the server environment. The default Firebase auth domain is derived from projectId. Restart the app. Client secrets and service account keys are unnecessary. Restrict the key to the Firebase APIs needed by the browser and server. The server calls Identity Toolkit accounts:lookup, so a browser-only referrer restriction will block verification.
 3. In a full browser tab test /signup with a controlled email, verify in the inbox, return to the original tab and check verification. The check does not request another email. Test Google, reset and sign-out independently. The setup page reports configuration presence, not successful authentication.
 4. The Firebase browser SDK uses in-memory persistence. The server validates a fresh Google-signed ID token against the configured project, provider and confirmed email, then checks account status with Firebase. The browser receives an opaque HTTP-only session cookie that expires within one hour. Sign out to invalidate it immediately. Provider-side changes after sign-in take effect at the next sign-in or expiry. Store PRYSM_DB securely and persist it across restarts. It contains session digests, account email and name, and revisioned Firebase workspaces. Two accounts with identical email addresses on different providers remain separate. No automatic migration or subscription transfer is performed.
+
+### Alternative for existing direct Google deployments
+
+1. Set up branding and audience in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Create a Web application OAuth client. Add the exact PRYSM_ORIGIN under Authorized JavaScript origins. Use a domain you control in production. Add authorized test users if required.
+2. Set GOOGLE_CLIENT_ID in the server environment to the public web client ID ending in .apps.googleusercontent.com and restart. No Google client secret is required for this option. Leave the Firebase settings blank. A complete Firebase configuration takes precedence.
+3. Check both /signup and /login in a full browser tab. Google Identity Services sends a signed ID token. The server checks the signature, issuer, audience, age, expiration, one-time challenge and verified email. The session expires within an hour and sign-out revokes it. The workspace is identified by Google client and subject. Keep using the same provider and client to retain access.
 
 ### Supabase
 
