@@ -1,0 +1,309 @@
+.r4beam {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: clamp(445px, 33vw, 550px);
+  z-index: -1;
+  pointer-events: none;
+}
+.r3home .r3hero:after,
+[data-theme="light"] .r3home .r3hero:after {
+  opacity: 0.44;
+}
+.r3hero .r3intro h1 span {
+  animation: none;
+  position: relative;
+}
+.r3intro h1 em {
+  color: inherit;
+  font-style: normal;
+  display: inline-block;
+}
+.r3hero .r3intro h1 span + span {
+  background: none;
+  isolation: isolate;
+}
+.r3hero .r3intro h1 span + span:before {
+  content: "";
+  position: absolute;
+  inset: auto 1% 0;
+  height: 2px;
+  background: var(--lime);
+  opacity: 0.6;
+  transform-origin: left;
+  z-index: -1;
+}
+[data-theme="light"] .r3hero .r3intro h1 span + span:before {
+  height: 19%;
+  bottom: 9%;
+  opacity: 1;
+}
+@media (min-width: 781px) {
+  .r3hero .r3intro {
+    padding-top: clamp(46px, 4.5vw, 80px);
+  }
+  .r3hero > .r3frame {
+    margin-top: 38px;
+  }
+}
+.r4story .r3split {
+  content-visibility: visible;
+}
+.r4ray {
+  display: grid;
+  grid-template-columns: 20px 55px 1fr;
+  text-align: left;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 17px 10px;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  line-height: 1.5;
+}
+.r4ray small {
+  grid-column: 3;
+  font-size: 13px;
+}
+.r4ray[aria-pressed="true"] {
+  background: var(--r3tint);
+  border-color: var(--r3edge);
+}
+.r4ray[aria-pressed="true"] :is(b, svg) {
+  color: var(--accent-text);
+}
+.r4sheaf {
+  position: absolute;
+  inset: 15% 25%;
+  z-index: -1;
+}
+.r4sheaf i {
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--bone) 15%, transparent);
+  background: linear-gradient(145deg, var(--wash), var(--r3tint));
+  box-shadow:
+    inset 0 1px #fff2,
+    0 10px 36px #0001;
+  border-radius: 10%;
+  transform: translateX(
+      calc(var(--direction, 0) * (4% + 27% * var(--progress, 1)))
+    )
+    rotate(calc(var(--direction, 0) * (4deg + 12deg * var(--progress, 1))));
+}
+.r4sheaf i:first-child {
+  --direction: -1;
+}
+.r4sheaf i:last-child {
+  --direction: 1;
+}
+.r4sheaf i:nth-child(2) {
+  backdrop-filter: blur(7px);
+  border-color: var(--r3edge);
+  z-index: 1;
+}
+.r4paused *,
+.r3tape:hover * {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: no-preference) and (min-width: 900px) and (min-height: 670px) {
+  .r4story {
+    height: 200svh;
+    --progress: 0;
+  }
+  .r4story .r3split {
+    position: sticky;
+    top: 76px;
+    height: calc(100svh - 76px);
+    padding: 20px 0;
+  }
+  .r4ray[aria-pressed="false"] small {
+    display: none;
+  }
+  .r4ray[aria-pressed="true"] small {
+    animation: r4rise 0.28s ease-out;
+  }
+  .r4story .brandStage {
+    --turn: calc(12deg * var(--progress));
+  }
+}
+@keyframes r4rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes r4unfold {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes r4snow {
+  from {
+    transform: translateY(-18px);
+    opacity: 0.5;
+  }
+  to {
+    transform: translateY(48px);
+    opacity: 0.94;
+  }
+}
+@keyframes r4draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes r4candles {
+  from {
+    transform: scaleY(0.15);
+  }
+}
+@keyframes r4flash {
+  0%,
+  100% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  35%,
+  70% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .r4beamMove {
+    transform-origin: 11.6% 59%;
+    transform: rotate(var(--tilt, 0deg));
+    transition: transform 0.34s ease-out;
+  }
+  .r4snow {
+    animation: r4snow 10s ease-in-out alternate infinite;
+  }
+  .r3intro h1 em {
+    animation: r4rise 0.42s ease-out backwards;
+  }
+  .r3intro h1 em + em {
+    animation-delay: 40ms;
+  }
+  .r3intro h1 span + span em {
+    animation-delay: 80ms;
+  }
+  .r3intro h1 span + span em + em {
+    animation-delay: 120ms;
+  }
+  .r3intro h1 span + span:before {
+    animation: r4unfold 0.55s 0.38s cubic-bezier(0.18, 0.65, 0.24, 1) backwards;
+  }
+  .r3hero > .r3frame {
+    transform: translateY(var(--float-y, 0px));
+  }
+  .r4entered {
+    animation: r4rise 0.42s ease-out;
+  }
+  .r3sections > section:first-child .chart {
+    animation: r4draw 0.72s ease-out;
+  }
+  .r3sections > section:first-child .chart g rect {
+    transform-origin: bottom;
+    transform-box: fill-box;
+    animation: r4candles 0.52s ease-out;
+  }
+  .r3bento a {
+    position: relative;
+    overflow: hidden;
+  }
+  .r3bento a:hover:before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      circle 170px at var(--x) var(--y),
+      var(--r3tint),
+      transparent
+    );
+    pointer-events: none;
+  }
+  .r3nav .wordmark {
+    position: relative;
+  }
+  .r3nav .wordmark.shining:after {
+    content: "";
+    position: absolute;
+    left: 15px;
+    top: 42%;
+    width: 110%;
+    height: 2px;
+    background: var(--lime);
+    box-shadow:
+      0 6px var(--bone),
+      0 -6px var(--lime),
+      0 0 12px var(--lime);
+    animation: r4flash 1s ease both;
+    transform-origin: left;
+    pointer-events: none;
+  }
+}
+@media (max-width: 780px) {
+  .r4beam {
+    opacity: 0.45;
+    height: 420px;
+    mask-image: linear-gradient(
+      90deg,
+      #000,
+      transparent 30%,
+      transparent 70%,
+      #000
+    );
+  }
+  .r4beamMove g:nth-child(even),
+  .r4rayMark,
+  .r4snow {
+    display: none;
+  }
+  .r4ray {
+    grid-template-columns: 17px 46px 1fr;
+    gap: 8px;
+    font-size: 13px;
+  }
+}
+.r4ray:hover {
+  background: var(--wash);
+}
+@media (max-width: 780px) {
+  .r3home .r3hero:after {
+    display: none;
+  }
+  .r3hero .r4beam {
+    height: 440px;
+    opacity: 0.7;
+  }
+  .r3hero .r3quote small {
+    max-width: 75px;
+  }
+  .r3hero .r3quote {
+    min-height: 32px;
+  }
+  .r3home .r3nav {
+    backdrop-filter: none;
+    background: var(--base);
+  }
+}
+@media (min-width: 781px) and (max-width: 980px) {
+  .r3intro h1 {
+    font-size: 6vw;
+  }
+}
+.r3home .r3tape {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 66px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .r3hero > .r3frame {
+    transform: none;
+  }
+  .r3home .r4beamMove {
+    transform: none;
+  }
+}

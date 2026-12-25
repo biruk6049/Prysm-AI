@@ -1,0 +1,11 @@
+<div style="background:#0b0f14;padding:30px 16px;font-family:Arial,sans-serif;color:#f3f2ed">
+  <div style="max-width:440px;margin:auto;padding:28px;border-radius:20px;background:#161c24">
+    <div style="font-size:24px;font-weight:bold;color:#c6f432">prysm</div>
+    <h1 style="font-size:24px;color:#f3f2ed">Verify your email</h1>
+    <p style="line-height:1.6">Enter this one-time code in Prysm.</p>
+    <p style="font-size:30px;letter-spacing:5px;font-family:monospace;color:#c6f432">{{ .Token }}</p>
+    <p style="line-height:1.6">Or open this link in the same browser you used to request the email.</p>
+    <a style="display:inline-block;background:#c6f432;color:#0b0f14;padding:14px 22px;border-radius:12px;text-decoration:none;font-weight:bold" href="{{ .ConfirmationURL }}">Verify email</a>
+    <p style="font-size:13px;line-height:1.55;color:#b5bfcc;margin-top:28px">Use either option once. Never share the code or forward this email. If you didn’t request it, you can ignore it.</p>
+  </div>
+</div>
