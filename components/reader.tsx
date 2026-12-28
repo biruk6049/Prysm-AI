@@ -246,28 +246,61 @@ export function Reader({
           done.add(f.src);
           await new Promise((resolve) => setTimeout(resolve, 350));
           progress(-1);
-          if (current && question && question !== "Compare with live price") {
-            const answer = await fetch("/api/ask", {
+          if (current) {
+            const promptText =
+              question && question.trim() && question !== "Compare with live price"
+                ? question.trim()
+                : "Analyze this chart image alongside the live market data, highlighting trend structure, key levels, bullish and bearish cases, and risks.";
+            const historyPayload = messages
+              .filter((m) => m.ai && m.q && m.a)
+              .slice(-5)
+              .flatMap((m) => [
+                { role: "user", content: m.q.slice(0, 400) },
+                { role: "assistant", content: m.a.slice(0, 800) },
+              ]);
+            const stream = await fetch("/api/analyst", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               signal,
               body: JSON.stringify({
-                q: question,
+                q: promptText,
                 s: key,
                 period,
+                image: f.src,
+                history: historyPayload,
               }),
-            }).then((r) => r.json());
+            });
+            let finalData: {
+              answer?: string;
+              error?: string;
+              citation?: string;
+            } | null = null;
+            if (stream.ok && stream.body) {
+              const rd = stream.body
+                .pipeThrough(new TextDecoderStream())
+                .getReader();
+              let buf = "";
+              while (true) {
+                const ch = await rd.read();
+                if (ch.done) break;
+                buf += ch.value;
+                const parts = buf.split("\n\n");
+                buf = parts.pop() || "";
+                for (const part of parts) {
+                  try {
+                    const info = JSON.parse(part.slice(6));
+                    if (info.final) finalData = info.final;
+                  } catch {}
+                }
+              }
+            }
+            const comment = finalData
+              ? [finalData.answer || finalData.error, finalData.citation]
+                  .filter(Boolean)
+                  .join("\n\n")
+              : "Could not analyze this image right now.";
             setResults((prev) =>
-              prev.map((x) =>
-                x.id === a.id
-                  ? {
-                      ...x,
-                      comment: [answer.answer || answer.error, answer.citation]
-                        .filter(Boolean)
-                        .join(" · "),
-                    }
-                  : x,
-              ),
+              prev.map((x) => (x.id === a.id ? { ...x, comment } : x)),
             );
           }
         }
@@ -279,11 +312,23 @@ export function Reader({
           day: new Date().toISOString().slice(0, 10),
         };
         write([...messages, { ...record, a: "Checking source data…" }]);
+        const historyPayload = messages
+          .filter((m) => m.ai && m.q && m.a)
+          .slice(-5)
+          .flatMap((m) => [
+            { role: "user", content: m.q.slice(0, 400) },
+            { role: "assistant", content: m.a.slice(0, 800) },
+          ]);
         const response = await fetch("/api/analyst", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal,
-          body: JSON.stringify({ q: question, s: follow, period }),
+          body: JSON.stringify({
+            q: question,
+            s: follow,
+            period,
+            history: historyPayload,
+          }),
         });
         if (response.status === 401) {
           location.assign(
@@ -416,7 +461,9 @@ export function Reader({
               "The image may be older or show a different price scale."}
           </p>
         )}
-        {a.comment && <p>{a.comment}</p>}
+        {a.comment && (
+          <p style={{ whiteSpace: "pre-line", lineHeight: 1.6 }}>{a.comment}</p>
+        )}
         <div className="r3tools">
           {history ? (
             <button onClick={() => load(a.id)}>
@@ -546,7 +593,7 @@ export function Reader({
                     <LoaderCircle size={15} className="thinking" />
                   )}
                 </div>
-                <p>{m.a}</p>
+                <p style={{ whiteSpace: "pre-line", lineHeight: 1.6 }}>{m.a}</p>
                 {m.summary && (
                   <div className="checkedQuote">
                     <div>

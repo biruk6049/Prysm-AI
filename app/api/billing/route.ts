@@ -9,6 +9,7 @@ import {
   BillingError,
   dashboard,
   startCheckout,
+  submitManualPayment,
   verifyPayment,
   resume,
 } from "../../../lib/billing";
@@ -25,6 +26,10 @@ export async function POST(req: Request) {
     return json({ error: "Please wait before checking again." }, 429);
   const b = await req.json().catch(() => null);
   try {
+    if (b?.action === "manual") {
+      const result = submitManualPayment(user.id, b);
+      return json({ ...result.dashboard, ref: result.ref });
+    }
     if (b?.action === "checkout") {
       // A receipt address is never used for identity, access or account recovery.
       const email: string =

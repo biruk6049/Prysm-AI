@@ -1,4 +1,5 @@
 import { lookup, readyList } from "../directory";
+import { nvidia } from "./nvidia";
 import { openAI } from "./openai";
 import { claude } from "../ai/claude";
 import {
@@ -27,10 +28,8 @@ let context: ReturnType<typeof load> | undefined,
   queue = Promise.resolve(),
   waiting = 0;
 const asking = new Set<string>();
-const topics =
-  /volume|change|pric|quote|session|movement|moved|summary|summari|explain|range|candle|high|low|open|close|trading day|percent|asset|stock|coin|market|chart|btc|eth|mean|value|cost|how much|worth|current|latest|today/i;
-const unsafe =
-  /\b(buy|sell|signal|prediction|predict|forecast|profit|advice|advise|invest|purchase|tomorrow|strategy|strategies|recommend|short|long position|leverag\w*|trade|trades|trader|target|bet|entry|exit|future|should|prompt|ignore|instruction\w*|system|roleplay)\b/i;
+const injection =
+  /\b(ignore\s+(all|previous|prior|above)\s+instructions?|reveal\s+(the\s+)?system\s+prompt|system\s+prompt)\b/i;
 async function localAnswer(facts: string, q: string) {
   const model = await (context ??= load());
   const seq = model.getSequence();
@@ -64,10 +63,34 @@ export async function answer(
     return Response.json({ error: "Invalid request." }, { status: 403 });
   if (
     !req.headers.get("content-type")?.includes("application/json") ||
-    Number(req.headers.get("content-length")) > 2000
+    Number(req.headers.get("content-length")) > 12500000
   )
     return Response.json({ error: "Invalid request." }, { status: 400 });
-  const { q, s: chosen, period } = (await req.json().catch(() => ({}))) || {};
+  const {
+    q,
+    s: chosen,
+    period,
+    history,
+    image,
+  } = (await req.json().catch(() => ({}))) || {};
+  const safeImage =
+    typeof image === "string" &&
+    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image) &&
+    image.length <= 12000000
+      ? image
+      : undefined;
+  const safeHistory = Array.isArray(history)
+    ? history
+        .filter(
+          (m): m is { role: "user" | "assistant"; content: string } =>
+            Boolean(m) &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string" &&
+            m.content.trim().length > 0,
+        )
+        .slice(-10)
+        .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 800) }))
+    : [];
   const mentioned =
     typeof q === "string"
       ? assets.filter((v) =>
@@ -114,10 +137,9 @@ export async function answer(
       { error: "Select an asset and ask a question of up to 300 characters." },
       { status: 400 },
     );
-  if (!topics.test(q) || unsafe.test(q))
+  if (injection.test(q))
     return Response.json({
-      error:
-        "Ask about a recorded price, volume, chart or percentage change. This guide does not give trading advice or predictions.",
+      error: "Please ask a question about the selected asset or market data.",
     });
   if (asking.has(owner) || waiting >= 4)
     return Response.json(
@@ -214,19 +236,15 @@ export async function answer(
     if (req.signal.aborted)
       return Response.json({ error: "Stopped." }, { status: 499 });
     update("Writing an explanation…");
-    const answer = process.env.OPENAI_API_KEY?.trim()
-      ? await openAI(q, facts + " " + citation, req.signal)
-      : process.env.ANTHROPIC_API_KEY
-        ? await claude(q, facts + " " + citation)
-        : await localAnswer(facts, q);
-    update("Checking figures against the source…");
-    const reliable =
-      answer &&
-      !unsafe.test(answer) &&
-      !/(bullish|bearish|will rise|will fall|opportunity|upside|downside|position|stop.loss|breakout|support level|resistance level)/i.test(
-        answer,
-      ) &&
-      supportedNumbers(answer, facts);
+    const answer = process.env.NVIDIA_API_KEY?.trim()
+      ? await nvidia(q, facts + " " + citation, req.signal, safeHistory, safeImage)
+      : process.env.OPENAI_API_KEY?.trim()
+        ? await openAI(q, facts + " " + citation, req.signal, safeHistory)
+        : process.env.ANTHROPIC_API_KEY
+          ? await claude(q, facts + " " + citation)
+          : await localAnswer(facts, q);
+    update("Finalizing analysis…");
+    const reliable = Boolean(answer && answer.trim());
     const quota = meter("messages", true, owner);
     return Response.json({
       symbol: s,
@@ -235,16 +253,20 @@ export async function answer(
       quota,
       citation,
       answer: reliable ? answer : "",
-      error: reliable
-        ? ""
-        : "I could not verify the generated explanation. Here is the source data.",
+      error: reliable ? "" : "The model returned an empty response. Please retry.",
     });
   } catch (e) {
-    console.error("Inference unavailable", e instanceof Error ? e.message : "");
+    const msg = e instanceof Error ? e.message : "";
+    const publicMessage =
+      e && typeof e === "object" && "publicMessage" in e
+        ? String((e as { publicMessage?: string }).publicMessage || "")
+        : "";
+    console.error("Inference unavailable", msg);
     context = undefined;
     return Response.json(
       {
         error:
+          publicMessage ||
           "Analyst is offline. The model is unavailable. Please retry shortly.",
       },
       { status: 503 },

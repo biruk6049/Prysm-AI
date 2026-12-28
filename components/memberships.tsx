@@ -201,8 +201,8 @@ function Choice({ term, change }: { term: Term; change: (v: Term) => void }) {
 }
 function methods(c: Currency) {
   return c === "ETB"
-    ? "CBE · Telebirr · Other supported banks"
-    : "Visa · Mastercard";
+    ? "Telebirr · 0909005450 (QR code)"
+    : "PayPal · biruk5868@gmail.com";
 }
 function Shell({
   children,
@@ -231,6 +231,28 @@ function Shell({
       <div className="mWrap" role="main">
         {children}
       </div>
+      <footer
+        style={{
+          maxWidth: 1120,
+          margin: "24px auto 40px",
+          padding: "16px 24px 0",
+          borderTop: "1px solid var(--line, rgba(128,128,128,0.22))",
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "12px 20px",
+          justifyContent: "space-between",
+          fontSize: 13,
+          opacity: 0.8,
+        }}
+      >
+        <span>© {new Date().getFullYear()} Prysm · Informational market analysis</span>
+        <span style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/terms">Terms of Service</a>
+          <a href="/disclaimer">Risk Disclaimer</a>
+          <a href="/refunds">Refund Policy</a>
+        </span>
+      </footer>
     </div>
   );
 }
@@ -421,7 +443,9 @@ export function Billing({
   currency: initialCurrency,
   reference,
 }: BillProps) {
-  const [receiptEmail, setReceiptEmail] = useState("");
+  const [receiptEmail, setReceiptEmail] = useState(""),
+    [txRef, setTxRef] = useState(""),
+    [copied, setCopied] = useState("");
   const [data, update] = useState(initial),
     [term, setTerm] = useState(initialTerm),
     [currency, select] = useState(initialCurrency),
@@ -546,9 +570,86 @@ export function Billing({
               })}
               <p>
                 {currency === "ETB"
-                  ? "Select CBE bank transfer, Telebirr or another available bank on Chapa’s secure page."
-                  : "Choose Visa or Mastercard on Chapa’s secure page. Your bank may request additional verification."}
+                  ? "Scan the Telebirr QR code below or transfer directly to 0909005450, then submit your Telebirr transaction ID for verification."
+                  : "Send the exact USD total to biruk5868@gmail.com via PayPal, then submit your PayPal transaction ID for verification."}
               </p>
+              {currency === "ETB" ? (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: 16,
+                    borderRadius: 12,
+                    border: "1px solid var(--line, rgba(128,128,128,0.25))",
+                    textAlign: "center",
+                  }}
+                >
+                  <img
+                    src="/telebirr-qr.jpg"
+                    alt="Telebirr QR code for 0909005450"
+                    style={{
+                      width: "100%",
+                      maxWidth: 260,
+                      height: "auto",
+                      borderRadius: 10,
+                      display: "block",
+                      margin: "0 auto 12px",
+                    }}
+                  />
+                  <div style={{ fontWeight: 600, fontSize: 16 }}>
+                    Telebirr: 0909005450
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary"
+                    style={{ marginTop: 8 }}
+                    onClick={() => {
+                      navigator.clipboard?.writeText("0909005450");
+                      setCopied("telebirr");
+                      setTimeout(() => setCopied(""), 2000);
+                    }}
+                  >
+                    {copied === "telebirr" ? "Copied number" : "Copy 0909005450"}
+                  </button>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: 16,
+                    borderRadius: 12,
+                    border: "1px solid var(--line, rgba(128,128,128,0.25))",
+                  }}
+                >
+                  <div style={{ fontSize: 13, opacity: 0.75 }}>
+                    PayPal receiving account (International · USD)
+                  </div>
+                  <div style={{ fontWeight: 600, fontSize: 16, marginTop: 4 }}>
+                    biruk5868@gmail.com
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        navigator.clipboard?.writeText("biruk5868@gmail.com");
+                        setCopied("paypal");
+                        setTimeout(() => setCopied(""), 2000);
+                      }}
+                    >
+                      {copied === "paypal" ? "Copied email" : "Copy PayPal email"}
+                    </button>
+                    <a
+                      className="secondary"
+                      href="https://www.paypal.com/myaccount/transfer/homepage/pay"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open PayPal
+                      <ArrowUpRight size={15} />
+                    </a>
+                  </div>
+                </div>
+              )}
               <div className="mSecurity">
                 <LockKeyhole size={17} />
                 <span>
@@ -626,16 +727,83 @@ export function Billing({
                   </button>
                 </form>
               ) : (
-                <div className="mNotice">
-                  <b>Payments not connected</b>
-                  <p>
-                    Prysm hasn’t enabled {currency} payments yet. Your current
-                    plan stays active.
-                  </p>
-                  <a className="quietlink" href="/app">
-                    Go to workspace →
-                  </a>
-                </div>
+                <form
+                  className="receiptForm"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (busy || !txRef.trim()) return;
+                    wait(true);
+                    fail("");
+                    say("");
+                    try {
+                      const r = await fetch("/api/billing", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "manual",
+                          plan: selected,
+                          term,
+                          currency,
+                          amount: total,
+                          transactionId: txRef.trim(),
+                        }),
+                      });
+                      const v = await r.json();
+                      if (!r.ok) throw Error(v.error || "Could not submit reference.");
+                      update(v);
+                      setTxRef("");
+                      say(
+                        "Payment reference " +
+                          v.ref +
+                          " submitted for verification. Your plan will activate once confirmed.",
+                      );
+                    } catch (err) {
+                      fail(
+                        err instanceof Error
+                          ? err.message
+                          : "Check your connection.",
+                      );
+                    } finally {
+                      wait(false);
+                    }
+                  }}
+                >
+                  <label>
+                    {currency === "ETB"
+                      ? "Telebirr transaction ID"
+                      : "PayPal transaction ID"}
+                    <input
+                      type="text"
+                      required
+                      minLength={6}
+                      maxLength={64}
+                      placeholder={
+                        currency === "ETB"
+                          ? "e.g. BL74K92X1A"
+                          : "e.g. 9AB12345CD678901E"
+                      }
+                      value={txRef}
+                      onChange={(e) => setTxRef(e.target.value)}
+                    />
+                    <small>
+                      After paying {price(total, currency)} to{" "}
+                      {currency === "ETB"
+                        ? "0909005450 (Telebirr)"
+                        : "biruk5868@gmail.com (PayPal)"}
+                      , paste your receipt reference here.
+                    </small>
+                  </label>
+                  <button type="submit" disabled={busy} className="primary">
+                    {busy ? "Submitting…" : "Submit payment for verification"}
+                    <ArrowRight size={16} />
+                  </button>
+                  <small style={{ display: "block", marginTop: 8, opacity: 0.75 }}>
+                    By submitting, you agree to our{" "}
+                    <a href="/terms">Terms</a>,{" "}
+                    <a href="/privacy">Privacy Policy</a>, and{" "}
+                    <a href="/refunds">Refund Policy</a>.
+                  </small>
+                </form>
               )}
             </div>
           </div>

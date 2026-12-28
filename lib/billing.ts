@@ -187,6 +187,73 @@ export function dashboard(owner: string, now = Date.now()) {
   };
 }
 export type Dashboard = ReturnType<typeof dashboard>;
+export function submitManualPayment(
+  owner: string,
+  input: Record<string, unknown>,
+  now = Date.now(),
+) {
+  const txId =
+    typeof input.transactionId === "string" ? input.transactionId.trim() : "";
+  requireThat(
+    /^[A-Za-z0-9._-]{6,64}$/.test(txId),
+    "Enter a valid transaction reference ID (6–64 letters, numbers, dashes, or dots).",
+  );
+  const plan = input.plan,
+    term = input.term,
+    currency = input.currency;
+  requireThat(
+    (plan === "Pro" || plan === "Elite") &&
+      (term === "monthly" || term === "yearly") &&
+      (currency === "ETB" || currency === "USD"),
+    "Invalid membership selection.",
+  );
+  const method =
+    currency === "ETB"
+      ? "Telebirr (0909005450)"
+      : "PayPal (biruk5868@gmail.com)";
+  return atomic(() => {
+    expire(owner, now);
+    const active = current(owner, now);
+    requireThat(
+      !active || active.plan === plan,
+      "You can switch plans after your current membership ends.",
+    );
+    const item = catalog(owner, now).products.find(
+      (p) => p.plan === plan && p.term === term && p.currency === currency,
+    );
+    requireThat(item && input.amount === item.amount, "Price changed. Refresh and try again.");
+    const providerKey = currency.toLowerCase() + ":" + txId.toLowerCase();
+    const dup = db()
+      .prepare("SELECT 1 FROM memberships_v1 WHERE provider=?")
+      .get(providerKey);
+    requireThat(
+      !dup,
+      "This transaction reference has already been submitted.",
+    );
+    const ref =
+      "PRY-" +
+      (currency === "ETB" ? "TB-" : "PP-") +
+      randomBytes(6).toString("hex").toUpperCase();
+    db()
+      .prepare(
+        "INSERT INTO memberships_v1(ref,owner,plan,term,currency,amount,discount,cycles,status,created,provider,method,url,starts,ends) VALUES(?,?,?,?,?,?,?,?,'Review',?,?,?,NULL,NULL,NULL)",
+      )
+      .run(
+        ref,
+        owner,
+        item.plan,
+        item.term,
+        item.currency,
+        item.amount,
+        item.discount,
+        item.cycles,
+        now,
+        providerKey,
+        method,
+      );
+    return { ref, dashboard: dashboard(owner, now) };
+  });
+}
 function order(ref: string, owner?: string) {
   const row = db()
     .prepare("SELECT * FROM memberships_v1 WHERE ref=?")
