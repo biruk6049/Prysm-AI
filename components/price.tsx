@@ -1,0 +1,41 @@
+"use client";
+import { useEffect, useRef } from "react";
+import { cash } from "../lib/market";
+import type { Quote } from "../lib/quotes";
+export function Fresh({ q }: { q?: Quote }) {
+  const age = q ? (Date.now() - q.checked) / 1000 : Infinity;
+  const state = !q
+    ? "Pending"
+    : q.status === "Market closed"
+      ? "Closed"
+      : /delayed|halted/i.test(q.status)
+        ? "Delayed"
+        : age < 5
+          ? "Fresh"
+          : age < 60
+            ? "Recent"
+            : "Stale";
+  return (
+    <i
+      role="img"
+      className={"r3dot " + state}
+      title={
+        state +
+        (q ? " · " + q.provider + " · " + q.time + " · " + q.status : "")
+      }
+      aria-label={state}
+    />
+  );
+}
+export function Price({ q }: { q: Quote }) {
+  const prev = useRef(q.price),
+    up = q.price >= prev.current;
+  useEffect(() => {
+    prev.current = q.price;
+  }, [q.price]);
+  return (
+    <span key={q.price} className={"r3price " + (up ? "rise" : "fall")}>
+      {cash(q.price)}
+    </span>
+  );
+}

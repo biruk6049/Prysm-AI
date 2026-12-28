@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Allow: /app/markets
+Allow: /pricing
+Allow: /docs
+Allow: /status
+Allow: /scorecard
+Disallow: /app/billing
+Disallow: /app/settings
+Disallow: /api/
+Disallow: /login
+Disallow: /signup
+Disallow: /onboarding
+Sitemap: https://prysm.ai/sitemap.xml
