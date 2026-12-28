@@ -1,6 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { fetch, EnvHttpProxyAgent } from "undici";
-import { assets, crypto, names } from "./market";
+import { sbOpt, supabase } from "./db";
+
 export type Instrument = {
   symbol: string;
   name: string;
@@ -8,42 +8,117 @@ export type Instrument = {
   class: "crypto" | "stock";
   provider_symbol: string;
 };
+
 const dispatcher = new EnvHttpProxyAgent();
-const initial = assets.map(
-  (symbol) =>
-    ({
-      symbol,
-      name: names[symbol],
-      class: crypto(symbol) ? "crypto" : "stock",
-      exchange: crypto(symbol) ? "Coinbase" : "US",
-      provider_symbol: crypto(symbol) ? symbol + "-USD" : symbol,
-    }) as Instrument,
-);
+const initialAssets: string[] = [
+  "BTC", "ETH", "SOL", "XRP", "LTC", "DOGE", "ADA",
+  "NVDA", "AAPL", "AMD", "AMZN", "MSFT", "GOOGL", "META", "NFLX", "TSLA",
+];
+const names: Record<string, string> = {
+  BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", XRP: "XRP", LTC: "Litecoin",
+  DOGE: "Dogecoin", ADA: "Cardano", NVDA: "NVIDIA", AAPL: "Apple", AMD: "AMD",
+  AMZN: "Amazon", MSFT: "Microsoft", GOOGL: "Alphabet", META: "Meta", NFLX: "Netflix", TSLA: "Tesla",
+};
+export const crypto = (s: string) =>
+  ["BTC", "ETH", "SOL", "XRP", "LTC", "DOGE", "ADA"].includes(s) ||
+  s.endsWith("-USD");
+export const assets = initialAssets;
+export const namesMap = names;
+
+const initial: Instrument[] = initialAssets.map((symbol) => ({
+  symbol,
+  name: names[symbol] || symbol,
+  class: crypto(symbol) ? "crypto" : "stock",
+  exchange: crypto(symbol) ? "Coinbase" : "US",
+  provider_symbol: crypto(symbol) ? symbol + "-USD" : symbol,
+}));
+
 let current = new Map(initial.map((r) => [r.symbol, r]));
-let db: DatabaseSync | undefined,
-  refreshAt = 0;
-async function provider(url: string) {
-  const r = await fetch(url, {
-    dispatcher,
-    signal: AbortSignal.timeout(18000),
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; Prysm Market Reader)" },
-  });
-  if (!r.ok) throw Error("Directory unavailable");
-  return (await r.json()) as any;
+let loaded = false;
+
+async function loadFromSupabase() {
+  const { data, error } = await supabase
+    .from("assets")
+    .select("symbol, name, class, exchange, provider_symbol")
+    .eq("active", true);
+  if (error || !data) return;
+  const list = new Map<string, Instrument>();
+  for (const r of data) {
+    list.set(r.symbol, {
+      symbol: r.symbol,
+      name: r.name,
+      class: r.class as "crypto" | "stock",
+      exchange: r.exchange,
+      provider_symbol: r.provider_symbol,
+    });
+  }
+  current = list;
+  loaded = true;
 }
-async function refresh() {
+
+async function ensureLoaded() {
+  if (loaded) return;
+  await loadFromSupabase();
+  if (!loaded) {
+    // Fallback to initial assets if Supabase is empty
+    loaded = true;
+  }
+}
+
+export function directory(): Map<string, Instrument> {
+  return current;
+}
+
+export async function readyList() {
+  await ensureLoaded();
+  return current;
+}
+
+export function lookup(key: string) {
+  const list = directory();
+  return (
+    list.get(key) ||
+    list.get(key + "-USD") ||
+    (key.endsWith("-USD") && crypto(key.slice(0, -4))
+      ? list.get(key.slice(0, -4))
+      : undefined)
+  );
+}
+
+export async function refresh() {
   const [products, currencies, stocks] = await Promise.all([
-    provider("https://api.exchange.coinbase.com/products"),
-    provider("https://api.exchange.coinbase.com/currencies"),
-    provider(
+    fetch("https://api.exchange.coinbase.com/products", {
+      dispatcher,
+      signal: AbortSignal.timeout(18000),
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; Prysm Market Reader)" },
+    }),
+    fetch("https://api.exchange.coinbase.com/currencies", {
+      dispatcher,
+      signal: AbortSignal.timeout(18000),
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; Prysm Market Reader)" },
+    }),
+    fetch(
       "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&offset=0&download=true",
+      {
+        dispatcher,
+        signal: AbortSignal.timeout(18000),
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; Prysm Market Reader)" },
+      },
     ),
   ]);
-  const list = new Map<string, Instrument>(),
-    labels = new Map<string, string>(
-      currencies.map((v: any) => [v.id, v.name]),
-    );
-  for (const v of products) {
+  if (!products.ok || !currencies.ok || !stocks.ok) throw Error("Directory unavailable");
+  const [productsJson, currenciesJson, stocksJson] = await Promise.all([
+    products.json() as Promise<any[]>,
+    currencies.json() as Promise<any[]>,
+    stocks.json() as Promise<{ data: { rows: any[] } }>,
+  ]);
+
+  const list = new Map<string, Instrument>();
+  const labels = new Map<string, string>(
+    currenciesJson.map((v: any) => [v.id, v.name]),
+  );
+
+  for (const v of productsJson) {
     if (
       v.status !== "online" ||
       v.trading_disabled ||
@@ -60,7 +135,7 @@ async function refresh() {
       provider_symbol: v.id,
     });
   }
-  for (const v of stocks.data.rows) {
+  for (const v of stocksJson.data.rows) {
     const id = v.symbol.trim().replace("/", ".");
     if (!/^[A-Z0-9][A-Z0-9.-]{0,18}$/.test(id)) continue;
     const symbol = crypto(id) ? id + ".US" : id;
@@ -68,74 +143,27 @@ async function refresh() {
       symbol,
       name:
         names[symbol] ||
-        v.name.replace(
-          / (Common Stock|Ordinary Shares|Class A Common Stock)$/i,
-          "",
-        ),
+        v.name.replace(/ (Common Stock|Ordinary Shares|Class A Common Stock)$/i, ""),
       exchange: "US",
       class: "stock",
       provider_symbol: id,
     });
   }
   if (list.size < 4000 || !list.has("BTC")) throw Error();
-  const c = db!;
-  c.exec("BEGIN IMMEDIATE");
-  try {
-    c.exec("UPDATE assets SET active=0");
-    const add = c.prepare(
-      "INSERT OR REPLACE INTO assets VALUES(?,?,?,?,?,'USD',1,NULL,?)",
-    );
-    const now = Date.now();
-    for (const r of list.values())
-      add.run(r.symbol, r.name, r.class, r.exchange, r.provider_symbol, now);
-    c.exec("COMMIT");
-    refreshAt = now + 86400000;
-    current = list;
-  } catch (err) {
-    c.exec("ROLLBACK");
-    throw err;
-  }
-}
-let pending: Promise<void> | undefined;
-export function directory() {
-  if (!db) {
-    db = new DatabaseSync(process.env.PRYSM_DB || "prysm.sqlite");
-    db.exec(
-      "pragma busy_timeout=5000; CREATE TABLE IF NOT EXISTS assets(symbol text primary key,name text,class text,exchange text,provider_symbol text,quote_currency text,active integer,logo_url text,updated integer)",
-    );
-    const rows = db
-      .prepare(
-        "SELECT symbol,name,class,exchange,provider_symbol,updated FROM assets WHERE active=1",
-      )
-      .all() as (Instrument & { updated: number })[];
-    if (rows.length) {
-      current = new Map(rows.map((r) => [r.symbol, r]));
-      refreshAt = current.has("BRK.B") ? rows[0].updated + 86400000 : 0;
-    }
-    setInterval(directory, 3600000).unref();
-  }
-  if (Date.now() >= refreshAt && !pending) {
-    refreshAt = Date.now() + 60000;
-    pending = refresh()
-      .catch(() => console.warn("Using last available directory"))
-      .finally(() => {
-        pending = undefined;
-      });
-  }
-  return current;
-}
-export async function readyList() {
-  const d = directory();
-  if (d.size <= assets.length) await pending;
-  return current;
-}
-export function lookup(key: string) {
-  const list = directory();
-  return (
-    list.get(key) ||
-    list.get(key + "-USD") ||
-    (key.endsWith("-USD") && crypto(key.slice(0, -4))
-      ? list.get(key.slice(0, -4))
-      : undefined)
-  );
+
+  const rows = Array.from(list.values()).map((r) => ({
+    symbol: r.symbol,
+    name: r.name,
+    class: r.class,
+    exchange: r.exchange,
+    provider_symbol: r.provider_symbol,
+    quote_currency: "USD",
+    active: true,
+    updated: Date.now(),
+  }));
+  const { error } = await supabase.from("assets").upsert(rows);
+  if (error) throw error;
+
+  current = list;
+  loaded = true;
 }

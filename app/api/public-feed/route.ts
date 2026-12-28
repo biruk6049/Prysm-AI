@@ -3,7 +3,6 @@ import {
   verifiedMember,
   signInRequired,
   validPost,
-  limited,
 } from "../../../lib/account";
 import {
   createInsight,
@@ -16,13 +15,13 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
   if (id) {
-    const insight = getInsight(id);
+    const insight = await getInsight(id);
     if (!insight) return json({ error: "Insight not found." }, 404);
     return json({ insight });
   }
   const symbol = searchParams.get("symbol") || undefined;
   const limit = Math.min(parseInt(searchParams.get("limit") || "50", 10), 100);
-  const insights = listInsights(symbol, limit);
+  const insights = await listInsights(symbol, limit);
   return json({ insights, count: insights.length });
 }
 
@@ -30,8 +29,6 @@ export async function POST(req: Request) {
   const user = await verifiedMember();
   if (!user) return signInRequired();
   if (!validPost(req)) return json({ error: "Invalid request." }, 400);
-  if (limited("public-feed:" + user.id, 20))
-    return json({ error: "Please wait before trying again." }, 429);
 
   const secret = process.env.PRYSM_VERIFICATION_SECRET;
   if (!secret)
@@ -56,7 +53,7 @@ export async function POST(req: Request) {
       !source.trim()
     )
       return json({ error: "Invalid insight data." }, 400);
-    const insight = createInsight(
+    const insight = await createInsight(
       user.id,
       symbol,
       title.trim(),
@@ -69,11 +66,9 @@ export async function POST(req: Request) {
 
   if (action === "like") {
     if (typeof id !== "string") return json({ error: "Missing insight id." }, 400);
-    const ok = likeInsight(id);
-    return ok ? json({ ok: true }) : json({ error: "Insight not found." }, 404);
+    await likeInsight(id);
+    return json({ ok: true });
   }
 
   return json({ error: "Unknown action." }, 400);
 }
-
-

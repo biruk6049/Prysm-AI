@@ -7,7 +7,7 @@ export default async function Page({
 }: {
   params: Promise<{ hash: string }>;
 }) {
-  const r = find((await params).hash);
+  const r = await find((await params).hash);
   if (!r) notFound();
   return (
     <Public title="Prism View">

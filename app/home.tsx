@@ -1,6 +1,6 @@
 "use client";
 import { Plans, OfferBar } from "../components/memberships";
-import type { Catalog, Plan } from "../lib/billing";
+import type { CatalogData, Plan } from "../lib/billing";
 import { useState, useRef, useEffect } from "react";
 import { HeroLight, Count, Story } from "../components/motion";
 import {
@@ -139,7 +139,7 @@ export default function Home({
   cfg,
   plan,
 }: {
-  cfg: Catalog;
+  cfg: CatalogData;
   plan: Plan | null;
 }) {
   const [menu, open] = useState(false),

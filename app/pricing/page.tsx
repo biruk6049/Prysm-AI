@@ -8,7 +8,8 @@ export const metadata = {
 };
 export default async function Pricing() {
   const user = await verifiedMember(await client(true));
+  const plan = user ? (await access(user.id)).plan : null;
   return (
-    <Plans cfg={catalog(user?.id)} plan={user ? access(user.id).plan : null} />
+    <Plans cfg={await catalog(user?.id)} plan={plan} />
   );
 }

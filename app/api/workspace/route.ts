@@ -40,7 +40,7 @@ export async function GET() {
     user.id.startsWith("firebase:") ||
     user.id.startsWith("passkey:")
   )
-    return loadBookmarks(readFirebaseWorkspace(user.id));
+    return loadBookmarks(await readFirebaseWorkspace(user.id));
   if (!db) return json({ error: "No workspace available." }, 503);
   const { data, error } = await db
     .from("workspaces")

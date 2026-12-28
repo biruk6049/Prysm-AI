@@ -23,14 +23,14 @@ import {
 } from "lucide-react";
 import { Brand, Theme } from "./theme";
 import type {
-  Catalog,
-  Dashboard,
+  CatalogData,
+  DashboardData,
   Currency,
   Paid,
   Term,
   Plan,
 } from "../lib/billing";
-type Quote = Catalog["products"][number];
+type Quote = CatalogData["products"][number];
 const plans = ["Free", "Pro", "Elite"] as const;
 const price = (n: number, c: Currency) =>
   (c === "USD" ? "$" : "ETB ") +
@@ -58,7 +58,7 @@ function countdown(ms: number) {
     "m"
   );
 }
-function useWindow(cfg: Catalog) {
+function useWindow(cfg: CatalogData) {
   const [elapsed, tick] = useState(0);
   useEffect(() => {
     const start = performance.now();
@@ -79,7 +79,7 @@ function useWindow(cfg: Catalog) {
     left: countdown(end - cfg.now - elapsed),
   };
 }
-export function OfferBar({ cfg }: { cfg: Catalog }) {
+export function OfferBar({ cfg }: { cfg: CatalogData }) {
   const { offer, left } = useWindow(cfg),
     [hidden, dismiss] = useState(false);
   useEffect(() => {
@@ -161,7 +161,7 @@ function Pine() {
     </svg>
   );
 }
-function Holiday({ cfg, term }: { cfg: Catalog; term: Term }) {
+function Holiday({ cfg, term }: { cfg: CatalogData; term: Term }) {
   const { offer, left } = useWindow(cfg);
   if (!offer) return null;
   return (
@@ -261,7 +261,7 @@ export function Plans({
   plan,
   inline = false,
 }: {
-  cfg: Catalog;
+  cfg: CatalogData;
   plan: Plan | null;
   inline?: boolean;
 }) {
@@ -426,7 +426,7 @@ export function Plans({
   );
 }
 type BillProps = {
-  initial: Dashboard;
+  initial: DashboardData;
   passkey: boolean;
   used: { messages: number; images: number };
   selected?: Paid;

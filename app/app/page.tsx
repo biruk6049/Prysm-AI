@@ -5,6 +5,7 @@ import { client, verifiedMember } from "../../lib/account";
 export default async function Home() {
   const member = await verifiedMember(await client(true));
   if (!member) redirect("/login");
+  const plan = (await access(member.id)).plan;
   const user = {
     id: member.id,
     email: member.email,
@@ -15,5 +16,5 @@ export default async function Home() {
           : "Member",
     },
   };
-  return <Workspace plan={access(member.id).plan} user={user} />;
+  return <Workspace plan={plan} user={user} />;
 }

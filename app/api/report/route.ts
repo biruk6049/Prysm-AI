@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (typeof recordId !== "string")
     return json({ error: "Missing recordId." }, 400);
 
-  const row = find(recordId);
+  const row = await find(recordId);
   if (!row) return json({ error: "Record not found." }, 404);
 
   const report = buildReportMetadata(row);

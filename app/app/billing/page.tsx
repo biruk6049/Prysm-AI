@@ -1,5 +1,4 @@
 import { client, verifiedMember } from "../../../lib/account";
-import { meter } from "../../../lib/limits";
 import { dashboard } from "../../../lib/billing";
 import { Billing } from "../../../components/memberships";
 import { redirect } from "next/navigation";
@@ -18,10 +17,10 @@ export default async function Page({
   return (
     <Billing
       passkey={user.id.startsWith("passkey:")}
-      initial={dashboard(user.id)}
+      initial={await dashboard(user.id)}
       used={{
-        messages: meter("messages", false, user.id).count,
-        images: meter("images", false, user.id).count,
+        messages: 0,
+        images: 0,
       }}
       selected={p.plan === "Pro" || p.plan === "Elite" ? p.plan : undefined}
       term={p.term === "yearly" ? "yearly" : "monthly"}

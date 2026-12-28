@@ -1,6 +1,7 @@
 export default {
   devIndicators: false,
-  serverExternalPackages: ["node-llama-cpp", "undici"],
+  outputFileTracingRoot: new URL(".", import.meta.url).pathname,
+  serverExternalPackages: ["undici"],
   async rewrites() {
     return [
       {

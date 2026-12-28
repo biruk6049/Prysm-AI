@@ -5,6 +5,7 @@ import { loadFeed } from "../../../lib/quotes";
 import { assets } from "../../../lib/market";
 import { record } from "../../../lib/records";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300; // Vercel Pro: 900s, Hobby: 60s
 export async function GET(req: Request) {
   const selected =
     new URL(req.url).searchParams.get("symbols")?.split(",") || assets;
@@ -17,12 +18,10 @@ export async function GET(req: Request) {
     ...new Set(selected.map((v) => lookup(v)?.symbol).filter(Boolean)),
   ] as string[];
   if (!symbols.length) return new Response(null, { status: 400 });
-  const release = hub.watch(symbols);
   let nextHistory = 0;
   let stop = false,
     timer: ReturnType<typeof setTimeout>;
   function halt() {
-    if (!stop) release();
     stop = true;
     clearTimeout(timer);
   }
@@ -43,7 +42,8 @@ export async function GET(req: Request) {
               (symbols.some((s) => !data.history[s]?.length) ? 15000 : 300000);
           if (stop) return;
           try {
-            if (full && symbols.every((s) => assets.includes(s))) record(data);
+            if (full && symbols.every((s) => assets.includes(s)))
+              await record(data);
           } catch {
             console.error("Snapshot storage unavailable");
           }

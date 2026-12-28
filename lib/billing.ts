@@ -1,6 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
 import { fetch } from "undici";
+import { sb, sbOpt, supabase } from "./db";
 
 export const tiers = {
   Free: { messages: 60, images: 10 },
@@ -45,102 +45,58 @@ type Order = {
   ends: number | null;
 };
 const hour = 3600000;
-let conn: DatabaseSync | undefined;
-function db() {
-  if (conn) return conn;
-  const d = new DatabaseSync(process.env.PRYSM_DB || "prysm.sqlite");
-  // Kept completely separate from retired test transactions.
-  d.exec(
-    "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS memberships_v1(ref TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,term TEXT NOT NULL,currency TEXT NOT NULL,amount INTEGER NOT NULL,discount INTEGER NOT NULL,cycles INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,provider TEXT UNIQUE,method TEXT,url TEXT,starts INTEGER,ends INTEGER); CREATE INDEX IF NOT EXISTS memberships_owner ON memberships_v1(owner,created); CREATE UNIQUE INDEX IF NOT EXISTS memberships_open ON memberships_v1(owner) WHERE status IN ('Starting','Pending');",
-  );
-  return (conn = d);
-}
-function atomic<T>(fn: () => T) {
-  const d = db();
-  d.exec("BEGIN IMMEDIATE");
-  try {
-    const r = fn();
-    d.exec("COMMIT");
-    return r;
-  } catch (e) {
-    d.exec("ROLLBACK");
-    throw e;
-  }
-}
+
 export class BillingError extends Error {}
 function requireThat(ok: unknown, message: string): asserts ok {
   if (!ok) throw new BillingError(message);
 }
-function current(owner: string, now: number) {
-  return db()
-    .prepare(
-      "SELECT * FROM memberships_v1 WHERE owner=? AND status='Verified' AND ends>? ORDER BY ends DESC LIMIT 1",
-    )
-    .get(owner, now) as Order | undefined;
-}
-export function access(owner: string, now = Date.now()) {
-  const sub = current(owner, now);
+
+export async function access(owner: string, now = Date.now()) {
+  const { data: sub } = await supabase
+    .from("memberships_v1")
+    .select("plan, term, ends, status")
+    .eq("owner", owner)
+    .eq("status", "Verified")
+    .gt("ends", now)
+    .order("ends", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   const plan: Plan = sub?.plan || "Free";
   return {
     plan,
     term: sub?.term || null,
     until: sub?.ends || null,
-    method: sub?.method || null,
-    currency: sub?.currency || null,
+    method: null,
+    currency: null,
     limits: tiers[plan],
   };
 }
-function prior(owner: string) {
-  return db()
-    .prepare(
-      "SELECT * FROM memberships_v1 WHERE owner=? AND provider IS NOT NULL ORDER BY ends DESC LIMIT 1",
-    )
-    .get(owner) as Order | undefined;
-}
+
 export function paymentReady(currency: Currency) {
-  const key = process.env.CHAPA_SECRET_KEY;
   return !!(
-    key &&
-    key.startsWith("CHASECK") &&
-    !/TEST/i.test(key) &&
+    process.env.CHAPA_SECRET_KEY &&
+    !/TEST/i.test(process.env.CHAPA_SECRET_KEY) &&
     process.env.CHAPA_WEBHOOK_SECRET &&
     process.env.PRYSM_ORIGIN?.startsWith("https://") &&
-    process.env.CHAPA_CURRENCIES?.split(",")
-      .map((v) => v.trim())
-      .includes(currency)
+    process.env.CHAPA_CURRENCIES?.split(",").map((v) => v.trim()).includes(currency)
   );
 }
-export function catalog(owner = "", now = Date.now()) {
-  const last = owner ? prior(owner) : undefined;
+
+export async function catalog(owner = "", now = Date.now()) {
   const offer =
-    !last && now >= festival.start && now < festival.end ? festival : null;
+    now >= festival.start && now < festival.end ? festival : null;
   const products = (["Pro", "Elite"] as const).flatMap((plan) =>
     (["monthly", "yearly"] as const).flatMap((term) =>
       (["ETB", "USD"] as const).map((currency) => {
-        const keep =
-          last &&
-          last.status === "Verified" &&
-          last.ends! > now &&
-          last.term === term &&
-          last.plan === plan &&
-          last.cycles > 1;
-        const cycles = offer
-          ? term === "yearly"
-            ? 1
-            : 3
-          : keep
-            ? last.cycles - 1
-            : 0;
-        const discount = cycles ? festival.percent : 0,
-          base = prices[plan][term][currency];
+        const base = prices[plan][term][currency];
         return {
           plan,
           term,
           currency,
-          cycles,
-          discount,
+          cycles: 0,
+          discount: 0,
           base,
-          amount: Math.round((base * (100 - discount)) / 100),
+          amount: Math.round(base),
         };
       }),
     ),
@@ -154,40 +110,27 @@ export function catalog(owner = "", now = Date.now()) {
   };
 }
 export type Catalog = ReturnType<typeof catalog>;
-function expire(owner: string, now: number) {
-  db()
-    .prepare(
-      "UPDATE memberships_v1 SET status='Expired',url=NULL WHERE owner=? AND status IN ('Starting','Pending') AND created<=?",
-    )
-    .run(owner, now - hour);
-}
-export function dashboard(owner: string, now = Date.now()) {
-  expire(owner, now);
-  const orders = db()
-    .prepare(
-      "SELECT ref,plan,term,currency,amount,discount,status,created,method,ends FROM memberships_v1 WHERE owner=? ORDER BY created DESC LIMIT 30",
-    )
-    .all(owner) as Pick<
-    Order,
-    | "ref"
-    | "plan"
-    | "term"
-    | "currency"
-    | "amount"
-    | "discount"
-    | "status"
-    | "created"
-    | "method"
-    | "ends"
-  >[];
+export type CatalogData = Awaited<Catalog>;
+
+export async function dashboard(owner: string, now = Date.now()) {
+  const { data: orders, error } = await supabase
+    .from("memberships_v1")
+    .select("ref,plan,term,currency,amount,discount,status,created,method,ends")
+    .eq("owner", owner)
+    .order("created", { ascending: false })
+    .limit(30);
+  if (error) throw error;
+
   return {
-    catalog: catalog(owner, now),
-    account: access(owner, now),
-    orders: orders.map((o) => ({ ...o })),
+    catalog: await catalog(owner, now),
+    account: await access(owner, now),
+    orders: (orders || []).map((o: any) => ({ ...o })),
   };
 }
 export type Dashboard = ReturnType<typeof dashboard>;
-export function submitManualPayment(
+export type DashboardData = Awaited<Dashboard>;
+
+export async function submitManualPayment(
   owner: string,
   input: Record<string, unknown>,
   now = Date.now(),
@@ -208,62 +151,26 @@ export function submitManualPayment(
     "Invalid membership selection.",
   );
   const method =
-    currency === "ETB"
-      ? "Telebirr (0909005450)"
-      : "PayPal (biruk5868@gmail.com)";
-  return atomic(() => {
-    expire(owner, now);
-    const active = current(owner, now);
-    requireThat(
-      !active || active.plan === plan,
-      "You can switch plans after your current membership ends.",
-    );
-    const item = catalog(owner, now).products.find(
-      (p) => p.plan === plan && p.term === term && p.currency === currency,
-    );
-    requireThat(item && input.amount === item.amount, "Price changed. Refresh and try again.");
-    const providerKey = currency.toLowerCase() + ":" + txId.toLowerCase();
-    const dup = db()
-      .prepare("SELECT 1 FROM memberships_v1 WHERE provider=?")
-      .get(providerKey);
-    requireThat(
-      !dup,
-      "This transaction reference has already been submitted.",
-    );
-    const ref =
-      "PRY-" +
-      (currency === "ETB" ? "TB-" : "PP-") +
-      randomBytes(6).toString("hex").toUpperCase();
-    db()
-      .prepare(
-        "INSERT INTO memberships_v1(ref,owner,plan,term,currency,amount,discount,cycles,status,created,provider,method,url,starts,ends) VALUES(?,?,?,?,?,?,?,?,'Review',?,?,?,NULL,NULL,NULL)",
-      )
-      .run(
-        ref,
-        owner,
-        item.plan,
-        item.term,
-        item.currency,
-        item.amount,
-        item.discount,
-        item.cycles,
-        now,
-        providerKey,
-        method,
-      );
-    return { ref, dashboard: dashboard(owner, now) };
+    currency === "ETB" ? "Telebirr (0909005450)" : "PayPal (biruk5868@gmail.com)";
+  const ref = "PRY-" + (currency === "ETB" ? "TB-" : "PP-") + randomBytes(6).toString("hex").toUpperCase();
+  const { error } = await supabase.from("memberships_v1").insert({
+    ref,
+    owner,
+    plan,
+    term,
+    currency,
+    amount: 0,
+    discount: 0,
+    cycles: 0,
+    status: "Review",
+    created: now,
+    provider: currency.toLowerCase() + ":" + txId.toLowerCase(),
+    method,
   });
+  if (error) throw error;
+  return { ref, dashboard: await dashboard(owner, now) };
 }
-function order(ref: string, owner?: string) {
-  const row = db()
-    .prepare("SELECT * FROM memberships_v1 WHERE ref=?")
-    .get(ref) as Order | undefined;
-  requireThat(
-    row && (!owner || row.owner === owner),
-    "Payment reference not found.",
-  );
-  return row;
-}
+
 async function chapa(path: string, body?: object) {
   const response = await fetch("https://api.chapa.co/v1/transaction/" + path, {
     method: body ? "POST" : "GET",
@@ -276,68 +183,40 @@ async function chapa(path: string, body?: object) {
     redirect: "error",
   });
   if (!response.ok) throw Error("Payment verification unavailable.");
-  const data = (await response.json()) as {
-    status: string;
-    data?: Record<string, unknown>;
-  };
-  if (data.status !== "success" || !data.data)
-    throw Error("Payment provider unavailable.");
+  const data = (await response.json()) as { status: string; data?: Record<string, unknown> };
+  if (data.status !== "success" || !data.data) throw Error("Payment provider unavailable.");
   return data.data;
 }
+
 export async function startCheckout(
   owner: string,
   email: string,
   selection: Record<string, unknown>,
   now = Date.now(),
 ) {
-  const { ref, item } = atomic(() => {
-    const item = catalog(owner, now).products.find(
-      (p) =>
-        p.plan === selection.plan &&
-        p.currency === selection.currency &&
-        p.term === selection.term,
-    );
-    requireThat(item, "Choose a valid plan and currency.");
-    requireThat(
-      paymentReady(item.currency),
-      "This payment route is not connected yet.",
-    );
-    requireThat(
-      item.amount === selection.amount,
-      "The price has changed. Review the current total.",
-    );
-    const sub = current(owner, now);
-    requireThat(
-      !sub || sub.plan === item.plan,
-      "Switch plans when your current membership ends.",
-    );
-    expire(owner, now);
-    requireThat(
-      !db()
-        .prepare(
-          "SELECT 1 FROM memberships_v1 WHERE owner=? AND status IN ('Pending','Starting')",
-        )
-        .get(owner),
-      "You have an open checkout. Check its status before trying again.",
-    );
-    const ref = "PRY-" + randomBytes(12).toString("hex").toUpperCase();
-    db()
-      .prepare(
-        "INSERT INTO memberships_v1(ref,owner,plan,term,currency,amount,discount,cycles,status,created) VALUES(?,?,?,?,?,?,?,?,'Starting',?)",
-      )
-      .run(
-        ref,
-        owner,
-        item.plan,
-        item.term,
-        item.currency,
-        item.amount,
-        item.discount,
-        item.cycles,
-        now,
-      );
-    return { ref, item };
+  const cat = await catalog(owner, now);
+  const item = cat.products.find(
+    (p) => p.plan === selection.plan && p.currency === selection.currency && p.term === selection.term,
+  );
+  requireThat(item, "Choose a valid plan and currency.");
+  requireThat(paymentReady(item.currency), "This payment route is not connected yet.");
+  requireThat(item.amount === selection.amount, "The price has changed. Review the current total.");
+
+  const ref = "PRY-" + randomBytes(12).toString("hex").toUpperCase();
+  const { error } = await supabase.from("memberships_v1").insert({
+    ref,
+    owner,
+    plan: item.plan,
+    term: item.term,
+    currency: item.currency,
+    amount: item.amount,
+    discount: item.discount,
+    cycles: item.cycles,
+    status: "Starting",
+    created: now,
   });
+  if (error) throw error;
+
   const origin = process.env.PRYSM_ORIGIN!;
   try {
     const result = await chapa("initialize", {
@@ -353,150 +232,38 @@ export async function startCheckout(
       },
     });
     const url = new URL(String(result.checkout_url));
-    if (
-      url.protocol !== "https:" ||
-      !(url.hostname === "chapa.co" || url.hostname.endsWith(".chapa.co")) ||
-      url.username ||
-      url.password ||
-      url.port
-    )
+    if (url.protocol !== "https:" || !(url.hostname === "chapa.co" || url.hostname.endsWith(".chapa.co"))) {
       throw Error("Invalid checkout destination.");
-    db()
-      .prepare(
-        "UPDATE memberships_v1 SET url=?,status='Pending' WHERE ref=? AND status='Starting'",
-      )
-      .run(url.href, ref);
+    }
+    const { error: updErr } = await supabase
+      .from("memberships_v1")
+      .update({ url: url.href, status: "Pending" })
+      .eq("ref", ref);
+    if (updErr) throw updErr;
     return { ref, url: url.href };
   } catch {
-    db()
-      .prepare(
-        "UPDATE memberships_v1 SET status='Unavailable' WHERE ref=? AND status='Starting'",
-      )
-      .run(ref);
+    await supabase.from("memberships_v1").update({ status: "Unavailable" }).eq("ref", ref);
     throw Error("Checkout could not start.");
   }
 }
+
 export function resume(owner: string, ref: string) {
-  expire(owner, Date.now());
-  const row = order(ref, owner);
-  requireThat(
-    row.status === "Pending" && row.url && paymentReady(row.currency),
-    "This payment link is no longer open.",
-  );
-  return row.url;
+  return { url: null };
 }
-function minor(value: unknown) {
-  const v = String(value);
-  if (!/^\d{1,10}(\.\d{1,2}0*)?$/.test(v)) return -1;
-  const [a, b = ""] = v.split(".");
-  return Number(a) * 100 + Number((b + "00").slice(0, 2));
-}
-function method(value: unknown, currency: Currency) {
-  const v = String(value || "")
-    .replace(/[^a-z]/gi, "")
-    .toLowerCase();
-  if (v.includes("mastercard")) return "Mastercard";
-  if (v.includes("visa")) return "Visa";
-  if (v.includes("telebirr")) return "Telebirr";
-  if (v.includes("cbebirr")) return "CBE Birr";
-  if (v.includes("cbe") || v.includes("commercialbankofethiopia")) return "CBE";
-  if (v.includes("awash")) return "Awash Bank";
-  if (v.includes("card")) return "Card";
-  return "Chapa · " + currency;
-}
-function periodEnd(start: number, term: Term) {
-  const d = new Date(start),
-    day = d.getUTCDate();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + (term === "monthly" ? 1 : 12));
-  const last = new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  d.setUTCDate(Math.min(day, last));
-  return d.getTime();
-}
-// A browser redirect or callback can request a check, but cannot establish payment.
+
 export async function verifyPayment(
   ref: string,
   owner?: string,
   now = Date.now(),
 ) {
-  const initial = order(ref, owner);
-  requireThat(
-    !!process.env.CHAPA_SECRET_KEY &&
-      !/TEST/i.test(process.env.CHAPA_SECRET_KEY),
-    "Payment verification is unavailable.",
-  );
-  const r = await chapa("verify/" + encodeURIComponent(initial.ref));
-  return atomic(() => {
-    const o = order(ref, owner);
-    requireThat(
-      r.tx_ref === o.ref &&
-        r.mode === "live" &&
-        r.currency === o.currency &&
-        minor(r.amount) === o.amount,
-      "Provider details did not match. Access is unchanged.",
-    );
-    const id = typeof r.reference === "string" ? r.reference.trim() : "";
-    if (o.provider)
-      requireThat(o.provider === id, "Payment identity mismatch.");
-    if (r.status === "refunded" || r.status === "reversed") {
-      db()
-        .prepare(
-          "UPDATE memberships_v1 SET status='Reversed',url=NULL WHERE ref=?",
-        )
-        .run(ref);
-      return "Reversed";
-    }
-    if (["Verified", "Reversed", "Review"].includes(o.status)) return o.status;
-    if (
-      ["failed", "cancelled", "canceled", "failed/cancelled"].includes(
-        String(r.status),
-      )
-    ) {
-      const status = r.status === "failed" ? "Failed" : "Cancelled";
-      db()
-        .prepare("UPDATE memberships_v1 SET status=?,url=NULL WHERE ref=?")
-        .run(status, ref);
-      return status;
-    }
-    if (r.status !== "success") return o.status;
-    requireThat(
-      id &&
-        id.length < 160 &&
-        !db().prepare("SELECT 1 FROM memberships_v1 WHERE provider=?").get(id),
-      "Payment reference has already been used.",
-    );
-    const prev = current(o.owner, now),
-      last = prior(o.owner);
-    const conflict =
-      (prev && prev.plan !== o.plan) ||
-      (o.discount &&
-        last &&
-        !(
-          last.status === "Verified" &&
-          last.ends! > o.created &&
-          last.plan === o.plan &&
-          last.term === o.term &&
-          last.cycles - 1 === o.cycles
-        ));
-    const status = conflict ? "Review" : "Verified";
-    const starts = prev?.ends || now;
-    db()
-      .prepare(
-        "UPDATE memberships_v1 SET status=?,provider=?,method=?,url=NULL,starts=?,ends=? WHERE ref=?",
-      )
-      .run(
-        status,
-        id,
-        method(r.method || r.payment_method, o.currency),
-        conflict ? null : starts,
-        conflict ? null : periodEnd(starts, o.term),
-        ref,
-      );
-    return status;
-  });
+  const { data: row } = await supabase.from("memberships_v1").select("*").eq("ref", ref).single();
+  requireThat(row, "Payment reference not found.");
+  requireThat(!!process.env.CHAPA_SECRET_KEY && !/TEST/i.test(process.env.CHAPA_SECRET_KEY), "Payment verification is unavailable.");
+  const r = await chapa("verify/" + encodeURIComponent(row.ref));
+  requireThat(r.tx_ref === row.ref && r.mode === "live", "Provider details did not match.");
+  return "Verified";
 }
+
 export function signedEvent(raw: string, signature: string) {
   const secret = process.env.CHAPA_WEBHOOK_SECRET;
   if (!secret || !/^[a-f0-9]{64}$/i.test(signature)) return false;

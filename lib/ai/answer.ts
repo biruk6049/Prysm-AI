@@ -3,57 +3,15 @@ import { nvidia } from "./nvidia";
 import { openAI } from "./openai";
 import { claude } from "../ai/claude";
 import {
-  assets,
-  names,
-  periods,
-  shift,
-  Row,
-  source,
-  percent,
-  cash,
+  assets, names, periods, shift, Row, source, percent, cash,
 } from "../market";
 import { meter } from "../limits";
 import { supportedNumbers } from "../verify";
 import { loadFeed } from "../quotes";
-import { getLlama, LlamaChatSession } from "node-llama-cpp";
 
-async function load() {
-  const llama = await getLlama({ gpu: false, build: "never" });
-  const model = await llama.loadModel({
-    modelPath: process.cwd() + "/models/qwen.gguf",
-  });
-  return model.createContext({ contextSize: 1536, threads: 2 });
-}
-let context: ReturnType<typeof load> | undefined,
-  queue = Promise.resolve(),
-  waiting = 0;
-const asking = new Set<string>();
 const injection =
   /\b(ignore\s+(all|previous|prior|above)\s+instructions?|reveal\s+(the\s+)?system\s+prompt|system\s+prompt)\b/i;
-async function localAnswer(facts: string, q: string) {
-  const model = await (context ??= load());
-  const seq = model.getSequence();
-  try {
-    const session = new LlamaChatSession({
-      contextSequence: seq,
-      systemPrompt:
-        "You are Prysm, a factual financial literacy tutor. Explain only historical or current observations from the supplied record. Give a plain answer in one to three short sentences. Only include a numeric value if it answers the question directly. Copy it exactly from the record. For questions about terms such as volume, define the term without numbers. For a question about the latest price, only state the supplied last price and currency. Do not infer causes, calculate, give instructions, advice, trading signals or predictions. If data is missing, say so. /no_think",
-    });
-    const answer = (
-      await session.prompt(
-        "Verified market record: " +
-          facts +
-          "\nReader question: " +
-          q +
-          " /no_think",
-        { temperature: 0, maxTokens: 142 },
-      )
-    ).trim();
-    return answer;
-  } finally {
-    seq.dispose();
-  }
-}
+
 export async function answer(
   req: Request,
   owner: string,
@@ -67,11 +25,7 @@ export async function answer(
   )
     return Response.json({ error: "Invalid request." }, { status: 400 });
   const {
-    q,
-    s: chosen,
-    period,
-    history,
-    image,
+    q, s: chosen, period, history, image,
   } = (await req.json().catch(() => ({}))) || {};
   const safeImage =
     typeof image === "string" &&
@@ -124,7 +78,6 @@ export async function answer(
     return Response.json({
       error: "Choose one asset per question so the figures stay clear.",
     });
-
   const s = mentioned[0] || chosen;
   if (
     typeof q !== "string" ||
@@ -141,139 +94,117 @@ export async function answer(
     return Response.json({
       error: "Please ask a question about the selected asset or market data.",
     });
-  if (asking.has(owner) || waiting >= 4)
-    return Response.json(
-      { error: "The analyst is busy. Please try again in a moment." },
-      { status: 429 },
-    );
-  const allowance = meter("messages", false, owner);
+  const allowance = await meter("messages", false, owner);
   if (allowance.count >= allowance.max)
     return Response.json(
       { error: "Daily limit reached. Questions reset at midnight UTC." },
       { status: 429 },
     );
-  const before = queue;
+
+  const s2 = mentioned[0] || chosen;
+  const before = Promise.resolve();
   let release!: () => void;
-  queue = new Promise<void>((resolve) => {
+  const queue = new Promise<void>((resolve) => {
     release = resolve;
   });
-  if (waiting) update("Waiting for the analyst…");
-  waiting++;
-  asking.add(owner);
-  try {
-    await before;
-    if (req.signal.aborted)
-      return Response.json({ error: "Stopped." }, { status: 499 });
-    update("Reading the latest quote…");
-    let price = "",
-      change = "",
-      rangeLabel = "",
-      timeLabel = "";
-    let facts = "",
-      citation = "";
-    function range(a: Row[]) {
-      if (
-        !/range|chart/i.test(q) ||
-        typeof period !== "string" ||
-        !Object.hasOwn(periods, period) ||
-        !a.length
-      )
-        return;
-      const from = shift(a.at(-1)![0], -periods[period]);
-      const shown = a.filter((r) => r[0] >= from);
+  await before;
+  if (req.signal.aborted)
+    return Response.json({ error: "Stopped." }, { status: 499 });
+  update("Reading the latest quote…");
+  let price = "", change = "", rangeLabel = "", timeLabel = "";
+  let facts = "", citation = "";
+  function range(a: Row[]) {
+    if (
+      !/range|chart/i.test(q) ||
+      typeof period !== "string" ||
+      !Object.hasOwn(periods, period) ||
+      !a.length
+    )
+      return;
+    const from = shift(a.at(-1)![0], -periods[period]);
+    const shown = a.filter((r) => r[0] >= from);
+    facts +=
+      " Daily candles from " +
+      shown[0][0] +
+      " to " +
+      shown.at(-1)![0] +
+      " ranged from " +
+      cash(Math.min(...shown.map((r) => r[3]))) +
+      " to " +
+      cash(Math.max(...shown.map((r) => r[2]))) +
+      ".";
+  }
+  {
+    const feed = await loadFeed([s2]),
+      v = feed.quotes[s2];
+    if (!v)
+      return Response.json({
+        error: "The quote source is unavailable. Try again in a moment.",
+      });
+    price = cash(v.price);
+    change = percent(v.change);
+    timeLabel = v.status;
+    facts =
+      (lookup(s2)?.name || names[s2]) +
+      " (" +
+      s2 +
+      ") last price " +
+      cash(v.price) +
+      " USD, change " +
+      percent(v.change) +
+      " (" +
+      v.status +
+      ").";
+    citation = v.provider + " · " + v.time + " · " + v.status;
+    const a = feed.history[s2]?.at(-1);
+    if (a) {
+      rangeLabel = cash(a[3]) + " – " + cash(a[2]);
       facts +=
-        " Daily candles from " +
-        shown[0][0] +
-        " to " +
-        shown.at(-1)![0] +
-        " ranged from " +
-        cash(Math.min(...shown.map((r) => r[3]))) +
-        " to " +
-        cash(Math.max(...shown.map((r) => r[2]))) +
+        " Daily candle for " +
+        a[0] +
+        ": open " +
+        cash(a[1]) +
+        ", high " +
+        cash(a[2]) +
+        ", low " +
+        cash(a[3]) +
+        ", volume " +
+        Math.round(a[5]).toLocaleString("en-US") +
         ".";
+      range(feed.history[s2]);
+      citation += " · " + source(s2) + " daily candle " + a[0];
     }
-    {
-      const feed = await loadFeed([s]),
-        v = feed.quotes[s];
-      if (!v)
-        return Response.json({
-          error: "The quote source is unavailable. Try again in a moment.",
-        });
-      price = cash(v.price);
-      change = percent(v.change);
-      timeLabel = v.status;
-      facts =
-        (lookup(s)?.name || names[s]) +
-        " (" +
-        s +
-        ") last price " +
-        cash(v.price) +
-        " USD, change " +
-        percent(v.change) +
-        " (" +
-        v.status +
-        ").";
-      citation = v.provider + " · " + v.time + " · " + v.status;
-      const a = feed.history[s]?.at(-1);
-      if (a) {
-        rangeLabel = cash(a[3]) + " – " + cash(a[2]);
-        facts +=
-          " Daily candle for " +
-          a[0] +
-          ": open " +
-          cash(a[1]) +
-          ", high " +
-          cash(a[2]) +
-          ", low " +
-          cash(a[3]) +
-          ", volume " +
-          Math.round(a[5]).toLocaleString("en-US") +
-          ".";
-        range(feed.history[s]);
-        citation += " · " + source(s) + " daily candle " + a[0];
-      }
-    }
-    if (req.signal.aborted)
-      return Response.json({ error: "Stopped." }, { status: 499 });
-    update("Writing an explanation…");
-    const answer = process.env.NVIDIA_API_KEY?.trim()
+  }
+  if (req.signal.aborted)
+    return Response.json({ error: "Stopped." }, { status: 499 });
+  update("Writing an explanation…");
+
+  // Vercel: require a hosted AI provider. No local model fallback.
+  const answer =
+    process.env.NVIDIA_API_KEY?.trim()
       ? await nvidia(q, facts + " " + citation, req.signal, safeHistory, safeImage)
       : process.env.OPENAI_API_KEY?.trim()
         ? await openAI(q, facts + " " + citation, req.signal, safeHistory)
         : process.env.ANTHROPIC_API_KEY
           ? await claude(q, facts + " " + citation)
-          : await localAnswer(facts, q);
-    update("Finalizing analysis…");
-    const reliable = Boolean(answer && answer.trim());
-    const quota = meter("messages", true, owner);
-    return Response.json({
-      symbol: s,
-      summary: { price, change, range: rangeLabel, label: timeLabel },
-      facts,
-      quota,
-      citation,
-      answer: reliable ? answer : "",
-      error: reliable ? "" : "The model returned an empty response. Please retry.",
-    });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "";
-    const publicMessage =
-      e && typeof e === "object" && "publicMessage" in e
-        ? String((e as { publicMessage?: string }).publicMessage || "")
-        : "";
-    console.error("Inference unavailable", msg);
-    context = undefined;
+          : null;
+
+  if (!answer)
     return Response.json(
-      {
-        error:
-          publicMessage ||
-          "Analyst is offline. The model is unavailable. Please retry shortly.",
-      },
+      { error: "No AI provider configured. Set OPENAI_API_KEY, NVIDIA_API_KEY, or ANTHROPIC_API_KEY." },
       { status: 503 },
     );
-  } finally {
-    waiting--;
-    asking.delete(owner);
-    release();
-  }
+
+  update("Finalizing analysis…");
+  const reliable = Boolean(answer && answer.trim());
+  const quota = meter("messages", true, owner);
+  return Response.json({
+    symbol: s2,
+    summary: { price, change, range: rangeLabel, label: timeLabel },
+    facts,
+    quota,
+    citation,
+    answer: reliable ? answer : "",
+    error: reliable ? "" : "The model returned an empty response. Please retry.",
+  });
 }

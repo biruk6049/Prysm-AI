@@ -1,66 +1,44 @@
-import { DatabaseSync } from "node:sqlite";
-
-let connection: DatabaseSync | undefined;
-function db() {
-  if (!connection) {
-    const d = new DatabaseSync(process.env.PRYSM_DB || "prysm.sqlite");
-    d.exec(
-      `PRAGMA busy_timeout=5000;
-      CREATE TABLE IF NOT EXISTS rate_limits(
-        key TEXT PRIMARY KEY,
-        count INTEGER NOT NULL DEFAULT 0,
-        window_start INTEGER NOT NULL
-      );`,
-    );
-    connection = d;
-  }
-  return connection;
-}
+import { sbOpt, supabase } from "./db";
 
 /**
- * Persistent, SQLite-backed rate limiter.
- * Survives server restarts and works across multiple Node workers
- * when backed by a shared SQLite file (WAL mode recommended for concurrency).
- *
- * @param key   Unique identifier (e.g. "auth:1.2.3.4" or "payments:user-123")
- * @param max   Maximum requests allowed within the span
- * @param span  Time window in milliseconds
- * @returns true if the request is rate-limited (should be rejected)
+ * Persistent, Supabase-backed rate limiter.
+ * Works across Vercel serverless invocations.
  */
-export function limited(key: string, max = 10, span = 60000): boolean {
+export async function limited(
+  key: string,
+  max = 10,
+  span = 60000,
+): Promise<boolean> {
   const now = Date.now();
-  const d = db();
-
-  // Clean expired windows for this key
-  const row = d
-    .prepare("SELECT count, window_start FROM rate_limits WHERE key=?")
-    .get(key) as { count: number; window_start: number } | undefined;
+  const row = await sbOpt<{ count: number; window_start: number }>(
+    supabase.from("rate_limits").select("count, window_start").eq("key", key).maybeSingle(),
+  );
 
   if (!row || now - row.window_start >= span) {
-    // Start a new window
-    d.prepare(
-      "INSERT OR REPLACE INTO rate_limits(key, count, window_start) VALUES(?, 1, ?)",
-    ).run(key, now);
+    const { error } = await supabase.from("rate_limits").upsert({
+      key, count: 1, window_start: now,
+    }, { onConflict: "key" });
+    if (error) throw error;
     return false;
   }
 
-  if (row.count >= max) {
-    return true;
-  }
+  if (row.count >= max) return true;
 
-  d.prepare("UPDATE rate_limits SET count = count + 1 WHERE key=?").run(key);
+  const { error } = await supabase
+    .from("rate_limits")
+    .update({ count: row.count + 1 })
+    .eq("key", key);
+  if (error) throw error;
   return false;
 }
 
-/** Reset the counter for a key (used in tests or after successful actions). */
-export function reset(key: string): void {
-  db().prepare("DELETE FROM rate_limits WHERE key=?").run(key);
+export async function reset(key: string): Promise<void> {
+  await supabase.from("rate_limits").delete().eq("key", key);
 }
 
-/** Get current count for a key (informational). */
-export function count(key: string): number {
-  const row = db()
-    .prepare("SELECT count FROM rate_limits WHERE key=?")
-    .get(key) as { count: number } | undefined;
+export async function count(key: string): Promise<number> {
+  const row = await sbOpt<{ count: number }>(
+    supabase.from("rate_limits").select("count").eq("key", key).maybeSingle(),
+  );
   return row?.count ?? 0;
 }
