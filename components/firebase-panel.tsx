@@ -49,7 +49,7 @@ function message(code: string) {
     "auth/operation-not-allowed":
       "This method hasn’t been enabled in Firebase yet. Try another sign-in method.",
     "auth/unauthorized-domain":
-      "This domain needs to be added to Firebase’s authorized domains.",
+      `Google sign-in is unavailable on ${window.location.hostname}. The site owner needs to authorize this domain in Firebase. You can use email and password instead.`,
     "auth/unauthorized-continue-uri":
       "Firebase needs to authorize this website before it can send a return link.",
     "auth/popup-blocked":
@@ -125,12 +125,9 @@ export default function FirebasePanel({
     let sendingVerification = false;
     try {
       const auth = authFor(config);
-      const settings = {
-        url: location.origin + "/login" + suffix,
-        handleCodeInApp: false,
-      };
+      // Firebase's hosted email actions do not require a custom return URL.
       if (forgot) {
-        await sendPasswordResetEmail(auth, email.trim(), settings);
+        await sendPasswordResetEmail(auth, email.trim());
         reset(true);
         return;
       }
@@ -159,7 +156,7 @@ export default function FirebasePanel({
         verify(user);
         if (action === "resend" || (!pending && signup && action === "email")) {
           sendingVerification = true;
-          await sendEmailVerification(user, settings);
+          await sendEmailVerification(user);
           tick(60);
           say(
             "Verification email requested. Check your inbox and spam folder.",

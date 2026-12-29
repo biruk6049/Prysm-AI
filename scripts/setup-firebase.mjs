@@ -15,7 +15,6 @@ import { createInterface } from "node:readline/promises";
 import { parseEnv } from "node:util";
 import { fileURLToPath } from "node:url";
 
-const preview = "81189c5e184c8191a9ca48c254ffe6f3--3000--preview.chatgpt.site";
 const stateFile = ".prysm-firebase-id";
 const envFile = ".env.local";
 const read = (file) => readFileSync(file, "utf8");
@@ -122,7 +121,7 @@ async function confirm(text) {
   }
 }
 async function domains(config, origin) {
-  const required = [...new Set([new URL(origin).hostname, preview])];
+  const required = [new URL(origin).hostname];
   const consoleURL =
     "https://console.firebase.google.com/project/" +
     config.projectId +
@@ -150,14 +149,12 @@ async function domains(config, origin) {
     console.log("Run npm run setup:firebase -- --check to check again.");
     process.exitCode = 2;
   } else
-    console.log(
-      "Firebase lists the preview and local app hosts as authorized.",
-    );
+    console.log("Firebase authorizes " + required[0] + ".");
 }
 async function main() {
   const env = existsSync(envFile) ? read(envFile) : read(".env.example");
   const local = parseEnv(env);
-  const origin = local.PRYSM_ORIGIN || "http://localhost:3000";
+  const origin = process.env.PRYSM_ORIGIN || local.PRYSM_ORIGIN || "http://localhost:3000";
   if (process.argv.includes("--check")) {
     if (!local.FIREBASE_PROJECT_ID) throw new Error("No project configured.");
     return domains(
@@ -207,9 +204,9 @@ async function main() {
         email +
         ". Google may display this address as the support contact.",
     );
-    console.log("Prysm preview host: " + preview);
+    console.log("Prysm host: " + new URL(origin).hostname);
     await confirm(
-      "Continue with this account, support address and preview host?",
+      "Continue with this account, support address and host?",
     );
     if (!previous)
       writeFileSync(stateFile, project + "\n", { flag: "wx", mode: 0o600 });
