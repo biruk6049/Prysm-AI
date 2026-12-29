@@ -22,7 +22,7 @@ export async function GET(req: Request) {
     redirect("/login?provider=supabase&expired=1" + suffix);
   const jar = await cookies();
   if (jar.has(keyCookie)) {
-    revokePasskey(jar.get(keyCookie)?.value);
+    await revokePasskey(jar.get(keyCookie)?.value);
     jar.delete(keyCookie);
   }
   redirect(

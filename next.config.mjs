@@ -23,8 +23,12 @@ function publicKey(value) {
   }
 }
 
-const url = projectUrl(process.env.NEXT_PUBLIC_SUPABASE_URL) || projectUrl(process.env.supabase_url);
-const key = publicKey(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) || publicKey(process.env.supabase_anon_key);
+const url = projectUrl(process.env.NEXT_PUBLIC_SUPABASE_URL) ||
+  projectUrl(process.env.SUPABASE_URL) || projectUrl(process.env.supabase_url);
+const key = publicKey(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
+  publicKey(process.env.SUPABASE_PUBLISHABLE_KEY) ||
+  publicKey(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
+  publicKey(process.env.SUPABASE_ANON_KEY) || publicKey(process.env.supabase_anon_key);
 if (!url || !key) {
   console.warn("Supabase sign-in disabled: set NEXT_PUBLIC_SUPABASE_URL to the project API URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to the publishable key.");
 }

@@ -32,7 +32,7 @@ export async function GET(req: Request) {
     redirect(expired);
   const jar = await cookies();
   if (jar.has(keyCookie)) {
-    revokePasskey(jar.get(keyCookie)?.value);
+    await revokePasskey(jar.get(keyCookie)?.value);
     jar.delete(keyCookie);
   }
   redirect(

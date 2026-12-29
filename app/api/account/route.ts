@@ -151,7 +151,7 @@ async function handle(req: Request) {
   if (action === "out") {
     const jar = await cookies();
     if (jar.has(keyCookie)) {
-      revokePasskey(jar.get(keyCookie)?.value);
+      await revokePasskey(jar.get(keyCookie)?.value);
       jar.delete(keyCookie);
     }
     if (jar.has(firebaseCookie)) {
@@ -303,7 +303,7 @@ async function handle(req: Request) {
   if (!data.session) return pending("signup");
   const jar = await cookies();
   if (jar.has(keyCookie)) {
-    revokePasskey(jar.get(keyCookie)?.value);
+    await revokePasskey(jar.get(keyCookie)?.value);
     jar.delete(keyCookie);
   }
   if (jar.has(firebaseCookie)) {

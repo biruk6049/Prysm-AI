@@ -104,7 +104,8 @@ export async function startFirebaseSession(
 
 export async function firebaseMember(value?: string) {
   const project = identityProject();
-  if (!hasAdminDb && value?.startsWith("eyJ")) {
+  // Existing short-lived Firebase cookies stay valid during the database cutover.
+  if (value?.startsWith("eyJ") && value.includes(".")) {
     const identity = await validateFirebaseToken(value).catch(() => null);
     return identity && {
       id: identity.id,
@@ -208,13 +209,14 @@ const googleKeys = createRemoteJWKSet(
       })) as unknown as Response,
   },
 );
-export function newGoogleChallenge() {
+export async function newGoogleChallenge() {
   const secret = randomBytes(32).toString("base64url");
   const nonce = digest(secret);
-  void supabase.from("google_nonces").upsert({
+  const { error } = await supabase.from("google_nonces").upsert({
     digest: nonce,
     expires: nowSec() + 600,
   }, { onConflict: "digest" });
+  if (error) throw error;
   return { secret, nonce };
 }
 export async function googleIdentity(token: string, secret: string) {

@@ -17,7 +17,25 @@ const key = {
   alg: "RS256",
   use: "sig",
 };
-process.env.PRYSM_DB = ":memory:";
+process.env.NEXT_PUBLIC_SUPABASE_URL = "https://offline.invalid";
+process.env.SUPABASE_SECRET_KEY = "fixture";
+const rows = new Map();
+mock.method(globalThis, "fetch", async (request, init) => {
+  const url = new URL(request.url || request);
+  assert.equal(url.origin, "https://offline.invalid");
+  const table = url.pathname.split("/").at(-1);
+  const field = table === "firebase_workspaces_v1" ? "owner" : "digest";
+  const body = init.body && JSON.parse(init.body);
+  const key = table + ":" + (body?.[field] || url.searchParams.get(field)?.slice(3));
+  const row = rows.get(key);
+  if (init.method === "POST") {
+    rows.set(key, body);
+    return new Response(null, {status: 201});
+  }
+  if (init.method === "DELETE") rows.delete(key);
+  const project = url.searchParams.get("project");
+  return Response.json(row && (!project || project === "eq." + row.project) ? [row] : []);
+});
 delete process.env.FIREBASE_PROJECT_ID;
 delete process.env.GOOGLE_CLIENT_ID;
 const f = await import("../lib/firebase-server.ts");
@@ -45,7 +63,7 @@ async function sign(nonce, claims = {}) {
     .setProtectedHeader({ alg: "RS256", kid: "test" })
     .sign(privateKey);
 }
-const { secret, nonce } = f.newGoogleChallenge();
+const { secret, nonce } = await f.newGoogleChallenge();
 const token = await sign(nonce);
 const user = await f.googleIdentity(token, secret);
 assert.equal(user.id, "google:" + client + ":12345");
@@ -55,28 +73,29 @@ for (const claims of [
   { nonce: "other" },
   { azp: "other" },
 ]) {
-  const c = f.newGoogleChallenge();
+  const c = await f.newGoogleChallenge();
   assert.equal(
     await f.googleIdentity(await sign(c.nonce, claims), c.secret),
     null,
   );
 }
 for (const claims of [{ aud: "other" }, { iss: "other" }]) {
-  const c = f.newGoogleChallenge();
+  const c = await f.newGoogleChallenge();
   await assert.rejects(
     f.googleIdentity(await sign(c.nonce, claims), c.secret),
     { code: "ERR_JWT_CLAIM_VALIDATION_FAILED" },
   );
 }
-const cookie = f.startFirebaseSession(user);
-assert.equal(f.firebaseMember(cookie).id, user.id);
-f.saveFirebaseWorkspace(user.id, 0, { name: "Only Google" });
-assert.equal(f.readFirebaseWorkspace("passkey:12345").state, undefined);
+const cookie = await f.startFirebaseSession(user);
+assert.equal((await f.firebaseMember(cookie)).id, user.id);
+await f.saveFirebaseWorkspace(user.id, 0, { name: "Only Google" });
+assert.equal((await f.readFirebaseWorkspace("passkey:12345")).state, undefined);
 process.env.GOOGLE_CLIENT_ID = "123456-different.apps.googleusercontent.com";
-assert.equal(f.firebaseMember(cookie), null);
+assert.equal(await f.firebaseMember(cookie), null);
 process.env.GOOGLE_CLIENT_ID = client;
-f.revokeFirebaseSession(cookie);
-assert.equal(f.firebaseMember(cookie), null);
+await f.revokeFirebaseSession(cookie);
+assert.equal(await f.firebaseMember(cookie), null);
+mock.restoreAll();
 await agent.close();
 console.log(
   "Google identity, challenge, session isolation and sign-out checks passed offline",

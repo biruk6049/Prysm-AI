@@ -66,7 +66,7 @@ export async function POST(req: Request) {
 
   if (action === "like") {
     if (typeof id !== "string") return json({ error: "Missing insight id." }, 400);
-    await likeInsight(id);
+    if (!(await likeInsight(id))) return json({ error: "Insight not found." }, 404);
     return json({ ok: true });
   }
 

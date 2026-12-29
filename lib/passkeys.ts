@@ -7,7 +7,7 @@ import {
   type RegistrationResponseJSON,
   type AuthenticationResponseJSON,
 } from "@simplewebauthn/server";
-import { sb, sbOpt, supabase } from "./db";
+import { sbOpt, supabase } from "./db";
 
 export const keyCookie = "prysm-passkey";
 export const ceremonyCookie = "prysm-ceremony";
@@ -64,10 +64,11 @@ export async function finishPasskey(
   }>(
     supabase
       .from("pk_challenges")
-      .select("challenge, owner, name")
+      .delete()
       .eq("digest", digest(id))
       .eq("origin", origin)
       .gt("expires", Math.floor(Date.now() / 1000))
+      .select("challenge, owner, name")
       .maybeSingle(),
   );
   if (!row || !response?.id || typeof response.id !== "string") return null;
@@ -94,7 +95,7 @@ export async function finishPasskey(
       rp,
       owner,
       name: row.name,
-      public_key: c.publicKey as any,
+      public_key: "\\x" + Buffer.from(c.publicKey).toString("hex"),
       counter: c.counter,
     });
     if (error) return null;
@@ -111,13 +112,13 @@ export async function finishPasskey(
         .eq("rp", rp)
         .maybeSingle(),
     );
-    if (!stored) return null;
+    if (!stored || !/^\\x(?:[0-9a-f]{2})+$/i.test(stored.public_key)) return null;
     const auth = await verifyAuthenticationResponse({
       ...expected,
       response: response as AuthenticationResponseJSON,
       credential: {
         id: response.id,
-        publicKey: new Uint8Array(stored.public_key as any),
+        publicKey: new Uint8Array(Buffer.from(stored.public_key.slice(2), "hex")),
         counter: stored.counter,
       },
     });
@@ -126,7 +127,8 @@ export async function finishPasskey(
       .from("pk_credentials")
       .update({ counter: auth.authenticationInfo.newCounter })
       .eq("credential_id", response.id)
-      .eq("counter", stored.counter);
+      .eq("counter", stored.counter)
+      .select("credential_id").single();
     if (error) return null;
     owner = stored.owner;
   }
@@ -146,11 +148,11 @@ export async function passkeyMember(value: string, origin: string) {
   const rp = new URL(origin).hostname;
   const row = await sbOpt<{
     owner: string;
-    name: string;
+    pk_credentials: { name: string };
   }>(
     supabase
       .from("pk_sessions")
-      .select("owner, pk_credentials(name)")
+      .select("owner, pk_credentials!inner(name)")
       .eq("digest", digest(value))
       .eq("pk_credentials.rp", rp)
       .gt("expires", Math.floor(Date.now() / 1000))
@@ -160,13 +162,14 @@ export async function passkeyMember(value: string, origin: string) {
     ? {
         id: "passkey:" + row.owner,
         email: "",
-        user_metadata: { display_name: row.name },
+        user_metadata: { display_name: row.pk_credentials.name },
       }
     : null;
 }
 
-export function revokePasskey(value?: string) {
+export async function revokePasskey(value?: string) {
   if (value) {
-    supabase.from("pk_sessions").delete().eq("digest", digest(value));
+    const { error } = await supabase.from("pk_sessions").delete().eq("digest", digest(value));
+    if (error) throw error;
   }
 }

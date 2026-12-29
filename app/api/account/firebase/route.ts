@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     if (!member) return denied();
     const jar = await cookies();
     if (jar.has(keyCookie)) {
-      revokePasskey(jar.get(keyCookie)?.value);
+      await revokePasskey(jar.get(keyCookie)?.value);
       jar.delete(keyCookie);
     }
     await revokeFirebaseSession(jar.get(firebaseCookie)?.value);

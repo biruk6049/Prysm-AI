@@ -52,14 +52,9 @@ export async function listInsights(symbol?: string, limit = 50): Promise<PublicI
 }
 
 export async function likeInsight(id: string): Promise<boolean> {
-  const { error } = await supabase
-    .from("public_insights")
-    .update({ likes: supabase.from("public_insights").select("likes").eq("id", id).single() })
-    .eq("id", id);
-  // Simpler approach: increment via RPC or just update
-  const { error: e2 } = await supabase.rpc("increment_likes", { p_id: id });
-  if (e2) throw e2;
-  return true;
+  const { data, error } = await supabase.rpc("increment_likes", { p_id: id });
+  if (error) throw error;
+  return data === true;
 }
 
 export async function getInsight(id: string): Promise<PublicInsight | undefined> {

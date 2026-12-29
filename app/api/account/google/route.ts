@@ -43,7 +43,7 @@ export async function POST(req: Request) {
     path: "/",
   };
   if (body?.action === "start") {
-    const { secret, nonce } = newGoogleChallenge();
+    const { secret, nonce } = await newGoogleChallenge();
     jar.set(cookie, secret, { ...flags, maxAge: 600 });
     return json({ nonce });
   }
@@ -61,7 +61,7 @@ export async function POST(req: Request) {
       },
       401,
     );
-  revokePasskey(jar.get(keyCookie)?.value);
+  await revokePasskey(jar.get(keyCookie)?.value);
   if (jar.has(keyCookie)) jar.delete(keyCookie);
   await revokeFirebaseSession(jar.get(firebaseCookie)?.value);
   for (const item of jar.getAll())

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Feed } from "./quotes";
 import { source } from "./market";
-import { sb, sbOpt, supabase } from "./db";
+import { sbOpt, supabase } from "./db";
 
 export async function usage(
   owner: string,
@@ -60,15 +60,16 @@ export async function record(feed: Feed): Promise<void> {
     rows.push({ id, slot: s + now.slice(0, 13), locked: now, body });
   }
   if (rows.length) {
-    const { error } = await supabase.from("observations").insert(rows);
+    const { error } = await supabase.from("observations")
+      .upsert(rows, { onConflict: "slot", ignoreDuplicates: true });
     if (error) throw error;
   }
 }
 
 export async function recent() {
-  const { data, error } = await supabase
+  const { data, error, count } = await supabase
     .from("observations")
-    .select("id, body")
+    .select("id, body, slot", { count: "exact" })
     .order("created_at", { ascending: false })
     .limit(64);
   if (error) throw error;
@@ -76,13 +77,14 @@ export async function recent() {
   const stats = await supabase
     .from("observations")
     .select("created_at, slot")
+    .order("created_at", { ascending: true })
     .limit(1);
 
   return {
     rows: (data || []).map((r: any) => ({ id: r.id, body: r.body })),
-    count: (data || []).length,
+    count: count ?? (data || []).length,
     first: stats.data?.[0]?.created_at ?? null,
-    symbols: 0,
+    symbols: new Set((data || []).map(r => r.slot.slice(0, -13))).size,
   };
 }
 
