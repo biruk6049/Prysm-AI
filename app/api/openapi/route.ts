@@ -21,7 +21,7 @@ const spec = {
     { name: "Auth", description: "Passkey, Google, Firebase, Supabase authentication" },
     { name: "Workspace", description: "User workspace state, watchlist, notes, ledger" },
     { name: "Billing", description: "Membership plans, checkout, payment verification" },
-    { name: "AI", description: "Analyst chat, chart OCR, comparison" },
+    { name: "AI", description: "Analyst chat, chart analysis, comparison" },
     { name: "System", description: "Health, records, status" },
   ],
   paths: {
@@ -69,7 +69,8 @@ const spec = {
     "/api/read-chart": {
       post: {
         tags: ["AI"],
-        summary: "OCR read a chart image",
+        deprecated: true,
+        summary: "Legacy OCR unavailable. Send a chart to /api/analyst instead.",
         requestBody: {
           required: true,
           content: {
@@ -79,8 +80,7 @@ const spec = {
           },
         },
         responses: {
-          "200": { description: "Detected symbols and price figures" },
-          "400": { description: "Invalid image or no readable data" },
+          "400": { description: "Invalid image or unavailable OCR" },
         },
       },
     },
@@ -166,7 +166,7 @@ const spec = {
     "/api/billing": {
       get: {
         tags: ["Billing"],
-        summary: "Get billing dashboard (plans, orders, usage)",
+        summary: "Get billing dashboard (plans and orders)",
         responses: { "200": { description: "Billing data" } },
       },
       post: {

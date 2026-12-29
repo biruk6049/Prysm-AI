@@ -22,6 +22,7 @@ import {
   WalletCards,
 } from "lucide-react";
 import { Brand, Theme } from "./theme";
+import { browserUsage } from "./browser-usage";
 import type {
   CatalogData,
   DashboardData,
@@ -199,10 +200,10 @@ function Choice({ term, change }: { term: Term; change: (v: Term) => void }) {
     </div>
   );
 }
-function methods(c: Currency) {
-  return c === "ETB"
-    ? "Telebirr · 0909005450 (QR code)"
-    : "PayPal · biruk5868@gmail.com";
+function methods(c: Currency, cfg: CatalogData) {
+  if (!cfg.connected) return c === "ETB" ? "Ethiopian birr" : "US dollars";
+  if (cfg.available[c]) return "Chapa · " + c;
+  return c === "ETB" ? "Telebirr" : "PayPal";
 }
 function Shell({
   children,
@@ -245,7 +246,9 @@ function Shell({
           opacity: 0.8,
         }}
       >
-        <span>© {new Date().getFullYear()} Prysm · Informational market analysis</span>
+        <span>
+          © {new Date().getFullYear()} Prysm · Informational market analysis
+        </span>
         <span style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
           <a href="/privacy">Privacy Policy</a>
           <a href="/terms">Terms of Service</a>
@@ -364,7 +367,7 @@ export function Plans({
                   cfg.tiers[name].messages + " AI questions per day",
                   cfg.tiers[name].images + " chart uploads per day",
                   "Market quotes and daily charts",
-                  "Synced watchlists and notes",
+                  "Watchlists and notes",
                 ].map((feature, j) => (
                   <li key={feature}>
                     <Check size={15} />
@@ -387,7 +390,7 @@ export function Plans({
                 {q
                   ? current
                     ? "Manage plan"
-                    : "Choose " + name
+                    : (cfg.connected ? "Choose " : "View ") + name
                   : plan
                     ? "Open workspace"
                     : "Start free"}
@@ -400,20 +403,20 @@ export function Plans({
       <div className="mMethods">
         <span>
           <Landmark size={17} />
-          {methods("ETB")}
+          {methods("ETB", cfg)}
         </span>
         <span>
           <CreditCard size={18} />
-          {methods("USD")}
+          {methods("USD", cfg)}
         </span>
       </div>
       <p className="mFine">
         <ShieldCheck size={16} />
         {cfg.available[currency]
           ? "Chapa verifies each payment. Available methods depend on your region."
-          : "Paid checkout in " +
-            currency +
-            " is not connected yet. Free access is available now."}
+          : cfg.connected
+            ? "Direct transfers are reviewed manually. Keep your receipt."
+            : "Checkout is paused. You can compare prices and use the Free plan."}
       </p>
     </div>
   );
@@ -428,7 +431,8 @@ export function Plans({
 type BillProps = {
   initial: DashboardData;
   passkey: boolean;
-  used: { messages: number; images: number };
+  used: { messages: number; images: number } | null;
+  owner: string;
   selected?: Paid;
   term: Term;
   currency: Currency;
@@ -437,12 +441,17 @@ type BillProps = {
 export function Billing({
   passkey,
   initial,
-  used,
+  used: serverUsage,
+  owner,
   selected,
   term: initialTerm,
   currency: initialCurrency,
   reference,
 }: BillProps) {
+  const [used, setUsed] = useState(serverUsage);
+  useEffect(() => {
+    setUsed(serverUsage ?? browserUsage(owner));
+  }, [serverUsage, owner]);
   const [receiptEmail, setReceiptEmail] = useState(""),
     [txRef, setTxRef] = useState(""),
     [copied, setCopied] = useState("");
@@ -457,8 +466,8 @@ export function Billing({
   const q = cfg.products.find(
     (p) => p.plan === selected && p.currency === currency && p.term === term,
   );
-  const active = orders.find(
-    (o) => o.status === "Pending" || o.status === "Starting",
+  const active = orders.find((o) =>
+    ["Pending", "Starting", "Review"].includes(o.status),
   );
   const discounted = q && q.discount && (!cfg.offer || offer);
   const total = q ? (discounted ? q.amount : q.base) : 0;
@@ -476,6 +485,7 @@ export function Billing({
           term,
           currency,
           amount: total,
+          transactionId: action === "manual" ? txRef.trim() : undefined,
           receiptEmail:
             passkey && action === "checkout" ? receiptEmail.trim() : undefined,
           ref,
@@ -495,6 +505,15 @@ export function Billing({
         return;
       }
       update(v);
+      if (action === "manual") {
+        setTxRef("");
+        say(
+          "Receipt submitted for review. Keep reference " +
+            v.ref +
+            " and do not pay again.",
+        );
+        return;
+      }
       const status = v.orders.find(
         (o: { ref: string }) => o.ref === ref,
       )?.status;
@@ -516,7 +535,11 @@ export function Billing({
     }
   }
   useEffect(() => {
-    if (reference && initial.orders.some((o) => o.ref === reference))
+    if (
+      reference &&
+      /^PRY-[0-9A-F]{24}$/.test(reference) &&
+      initial.orders.some((o) => o.ref === reference)
+    )
       void act("verify", reference);
   }, [reference]);
   const canChoose = !active && q && (!a.until || a.plan === selected);
@@ -528,12 +551,26 @@ export function Billing({
           {selected ? "My subscription" : "Compare plans"}
         </a>
         <div className="mBetween mTitle">
-          <h1>{canChoose ? "Choose how to pay" : "My subscription"}</h1>
+          <h1>
+            {canChoose
+              ? cfg.connected
+                ? "Choose how to pay"
+                : "Plan details"
+              : "My subscription"}
+          </h1>
           <span className="verifiedMark">
             <BadgeCheck size={16} />
             {passkey ? "Passkey verified" : "Email verified"}
           </span>
         </div>
+        {!cfg.connected && (
+          <div className="mNotice" role="status">
+            Checkout and payment history are unavailable. Please don’t send
+            money. If you’ve already paid,{" "}
+            <a href="mailto:biruk5868@gmail.com">contact support</a> with your
+            receipt.
+          </div>
+        )}
         {error && (
           <div className="mNotice" role="alert">
             {error}
@@ -547,7 +584,7 @@ export function Billing({
         {canChoose ? (
           <div className="mGrid">
             <div className="mBox">
-              <h2>Payment region</h2>
+              <h2>{cfg.connected ? "Payment region" : "Currency"}</h2>
               {(["ETB", "USD"] as const).map((c) => {
                 const Icon = c === "ETB" ? WalletCards : CreditCard;
                 return (
@@ -562,94 +599,125 @@ export function Billing({
                       <strong>
                         {c === "ETB" ? "Ethiopia · ETB" : "International · USD"}
                       </strong>
-                      <small>{methods(c)}</small>
+                      <small>{methods(c, cfg)}</small>
                     </span>
                     <i />
                   </button>
                 );
               })}
-              <p>
-                {currency === "ETB"
-                  ? "Scan the Telebirr QR code below or transfer directly to 0909005450, then submit your Telebirr transaction ID for verification."
-                  : "Send the exact USD total to biruk5868@gmail.com via PayPal, then submit your PayPal transaction ID for verification."}
-              </p>
-              {currency === "ETB" ? (
-                <div
-                  style={{
-                    marginTop: 12,
-                    padding: 16,
-                    borderRadius: 12,
-                    border: "1px solid var(--line, rgba(128,128,128,0.25))",
-                    textAlign: "center",
-                  }}
-                >
-                  <img
-                    src="/telebirr-qr.jpg"
-                    alt="Telebirr QR code for 0909005450"
-                    style={{
-                      width: "100%",
-                      maxWidth: 260,
-                      height: "auto",
-                      borderRadius: 10,
-                      display: "block",
-                      margin: "0 auto 12px",
-                    }}
-                  />
-                  <div style={{ fontWeight: 600, fontSize: 16 }}>
-                    Telebirr: 0909005450
-                  </div>
-                  <button
-                    type="button"
-                    className="secondary"
-                    style={{ marginTop: 8 }}
-                    onClick={() => {
-                      navigator.clipboard?.writeText("0909005450");
-                      setCopied("telebirr");
-                      setTimeout(() => setCopied(""), 2000);
-                    }}
-                  >
-                    {copied === "telebirr" ? "Copied number" : "Copy 0909005450"}
-                  </button>
-                </div>
-              ) : (
-                <div
-                  style={{
-                    marginTop: 12,
-                    padding: 16,
-                    borderRadius: 12,
-                    border: "1px solid var(--line, rgba(128,128,128,0.25))",
-                  }}
-                >
-                  <div style={{ fontSize: 13, opacity: 0.75 }}>
-                    PayPal receiving account (International · USD)
-                  </div>
-                  <div style={{ fontWeight: 600, fontSize: 16, marginTop: 4 }}>
-                    biruk5868@gmail.com
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        navigator.clipboard?.writeText("biruk5868@gmail.com");
-                        setCopied("paypal");
-                        setTimeout(() => setCopied(""), 2000);
-                      }}
-                    >
-                      {copied === "paypal" ? "Copied email" : "Copy PayPal email"}
-                    </button>
-                    <a
-                      className="secondary"
-                      href="https://www.paypal.com/myaccount/transfer/homepage/pay"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Open PayPal
-                      <ArrowUpRight size={15} />
-                    </a>
-                  </div>
-                </div>
-              )}
+              {cfg.connected &&
+                (cfg.available[currency] ? (
+                  <p>
+                    Complete checkout on Chapa. Return here to check your
+                    payment status.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      {currency === "ETB"
+                        ? "Scan the Telebirr QR code below or transfer directly to 0909005450, then submit your Telebirr transaction ID for verification."
+                        : "Send the exact USD total to biruk5868@gmail.com via PayPal, then submit your PayPal transaction ID for verification."}
+                    </p>
+                    {currency === "ETB" ? (
+                      <div
+                        style={{
+                          marginTop: 12,
+                          padding: 16,
+                          borderRadius: 12,
+                          border:
+                            "1px solid var(--line, rgba(128,128,128,0.25))",
+                          textAlign: "center",
+                        }}
+                      >
+                        <img
+                          src="/telebirr-qr.jpg"
+                          alt="Telebirr QR code for 0909005450"
+                          style={{
+                            width: "100%",
+                            maxWidth: 260,
+                            height: "auto",
+                            borderRadius: 10,
+                            display: "block",
+                            margin: "0 auto 12px",
+                          }}
+                        />
+                        <div style={{ fontWeight: 600, fontSize: 16 }}>
+                          Telebirr: 0909005450
+                        </div>
+                        <button
+                          type="button"
+                          className="secondary"
+                          style={{ marginTop: 8 }}
+                          onClick={() => {
+                            navigator.clipboard?.writeText("0909005450");
+                            setCopied("telebirr");
+                            setTimeout(() => setCopied(""), 2000);
+                          }}
+                        >
+                          {copied === "telebirr"
+                            ? "Copied number"
+                            : "Copy 0909005450"}
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          marginTop: 12,
+                          padding: 16,
+                          borderRadius: 12,
+                          border:
+                            "1px solid var(--line, rgba(128,128,128,0.25))",
+                        }}
+                      >
+                        <div style={{ fontSize: 13, opacity: 0.75 }}>
+                          PayPal receiving account (International · USD)
+                        </div>
+                        <div
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 16,
+                            marginTop: 4,
+                          }}
+                        >
+                          biruk5868@gmail.com
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            marginTop: 10,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(
+                                "biruk5868@gmail.com",
+                              );
+                              setCopied("paypal");
+                              setTimeout(() => setCopied(""), 2000);
+                            }}
+                          >
+                            {copied === "paypal"
+                              ? "Copied email"
+                              : "Copy PayPal email"}
+                          </button>
+                          <a
+                            className="secondary"
+                            href="https://www.paypal.com/myaccount/transfer/homepage/pay"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Open PayPal
+                            <ArrowUpRight size={15} />
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ))}
               <div className="mSecurity">
                 <LockKeyhole size={17} />
                 <span>
@@ -677,7 +745,7 @@ export function Billing({
                 </div>
               )}
               <div className="mBetween mTotal">
-                <strong>Total due</strong>
+                <strong>{cfg.connected ? "Total due" : "Plan price"}</strong>
                 <b>{price(total, currency)}</b>
               </div>
               <p>
@@ -695,7 +763,11 @@ export function Billing({
                 )}
                 Renew manually. No automatic charges.
               </p>
-              {cfg.available[currency] ? (
+              {!cfg.connected ? (
+                <a className="secondary" href="/app">
+                  Back to workspace
+                </a>
+              ) : cfg.available[currency] ? (
                 <form
                   className="receiptForm"
                   onSubmit={(e) => {
@@ -729,43 +801,9 @@ export function Billing({
               ) : (
                 <form
                   className="receiptForm"
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    if (busy || !txRef.trim()) return;
-                    wait(true);
-                    fail("");
-                    say("");
-                    try {
-                      const r = await fetch("/api/billing", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: "manual",
-                          plan: selected,
-                          term,
-                          currency,
-                          amount: total,
-                          transactionId: txRef.trim(),
-                        }),
-                      });
-                      const v = await r.json();
-                      if (!r.ok) throw Error(v.error || "Could not submit reference.");
-                      update(v);
-                      setTxRef("");
-                      say(
-                        "Payment reference " +
-                          v.ref +
-                          " submitted for verification. Your plan will activate once confirmed.",
-                      );
-                    } catch (err) {
-                      fail(
-                        err instanceof Error
-                          ? err.message
-                          : "Check your connection.",
-                      );
-                    } finally {
-                      wait(false);
-                    }
+                    if (!busy && txRef.trim()) void act("manual");
                   }}
                 >
                   <label>
@@ -797,9 +835,10 @@ export function Billing({
                     {busy ? "Submitting…" : "Submit payment for verification"}
                     <ArrowRight size={16} />
                   </button>
-                  <small style={{ display: "block", marginTop: 8, opacity: 0.75 }}>
-                    By submitting, you agree to our{" "}
-                    <a href="/terms">Terms</a>,{" "}
+                  <small
+                    style={{ display: "block", marginTop: 8, opacity: 0.75 }}
+                  >
+                    By submitting, you agree to our <a href="/terms">Terms</a>,{" "}
                     <a href="/privacy">Privacy Policy</a>, and{" "}
                     <a href="/refunds">Refund Policy</a>.
                   </small>
@@ -828,35 +867,47 @@ export function Billing({
                   If you’ve already paid, check the status here before making
                   another payment.
                 </p>
-                <div className="mActions">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => act("verify", active.ref)}
-                  >
-                    <RefreshCw size={16} />
-                    {busy ? "Checking…" : "Check payment"}
-                  </button>
-                  {active.status === "Pending" && (
+                {active.status === "Review" ? (
+                  <a className="secondary" href="/app/billing">
+                    Refresh review status
+                  </a>
+                ) : (
+                  <div className="mActions">
                     <button
-                      className="secondary"
+                      className="primary"
                       disabled={busy}
-                      onClick={() => act("resume", active.ref)}
+                      onClick={() => act("verify", active.ref)}
                     >
-                      Resume checkout
+                      <RefreshCw size={16} />
+                      {busy ? "Checking…" : "Check payment"}
                     </button>
-                  )}
-                </div>
+                    {active.status === "Pending" && (
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => act("resume", active.ref)}
+                      >
+                        Resume checkout
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             <div className="mGrid">
               <div className="mBox mCurrent">
                 <div className="mEyebrow">CURRENT PLAN</div>
-                <h2>Prysm {a.plan}</h2>
+                <h2>
+                  {data.accountUnavailable
+                    ? "Plan unavailable"
+                    : "Prysm " + a.plan}
+                </h2>
                 <p>
-                  {a.until
-                    ? "Access through " + date(a.until) + " · Manual renewal"
-                    : "Free access with no expiry"}
+                  {data.accountUnavailable
+                    ? "Please check again later."
+                    : a.until
+                      ? "Access through " + date(a.until) + " · Manual renewal"
+                      : "Free access with no expiry"}
                 </p>
                 {a.method && (
                   <div className="mSaving">
@@ -864,7 +915,7 @@ export function Billing({
                     {a.method} · Payment verified
                   </div>
                 )}
-                {!active && (
+                {!active && !data.accountUnavailable && (
                   <a
                     className="primary"
                     href={
@@ -893,25 +944,32 @@ export function Billing({
                       <div className="mBetween">
                         <span>{label}</span>
                         <b>
-                          {used[kind]} / {a.limits[kind]}
+                          {used?.[kind] ?? "—"} / {a.limits[kind]}
                         </b>
                       </div>
                       <progress
-                        value={used[kind]}
+                        value={used?.[kind] ?? 0}
                         max={a.limits[kind]}
                         aria-label={label + " used today"}
                       />
                     </div>
                   );
                 })}
-                <small>Resets at midnight UTC</small>
+                <small>
+                  {!used
+                    ? "Counts unavailable"
+                    : (serverUsage ? "" : "This browser only · ") +
+                      "Resets at midnight UTC"}
+                </small>
               </div>
             </div>
             <div className="mBox">
               <h2>
                 <ReceiptText size={20} /> Payment history
               </h2>
-              {!orders.length ? (
+              {!cfg.connected ? (
+                <p>Payment history can’t be loaded right now.</p>
+              ) : !orders.length ? (
                 <p>
                   Your verified payments and pending transactions will appear
                   here.

@@ -22,6 +22,7 @@ import {
 import { cash, names, percent } from "../lib/market";
 import type { Quote } from "../lib/quotes";
 import { Coin } from "./coin";
+import { browserUsage } from "./browser-usage";
 type Message = {
   summary?: { price: string; change: string; range: string; label: string };
   q: string;
@@ -145,20 +146,22 @@ export function Reader({
   function quota() {
     fetch("/api/usage")
       .then((r) => r.json())
-      .then((v) =>
+      .then((v) => {
+        const local = v.messages.count == null ? browserUsage(owner) : null;
         meter(
           v.model +
             " · " +
-            v.messages.count +
+            (v.messages.count ?? local?.messages ?? "—") +
             "/" +
             v.messages.max +
             " messages · " +
-            v.images.count +
+            (v.images.count ?? local?.images ?? "—") +
             "/" +
             v.images.max +
-            " charts",
-        ),
-      )
+            " charts" +
+            (local ? " · This browser" : ""),
+        );
+      })
       .catch(() => {});
   }
   useEffect(() => {
@@ -179,8 +182,11 @@ export function Reader({
     fail("");
     show(false);
     for (const f of incoming) {
-      if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 8388608) {
-        fail("Choose a PNG, JPG or WebP up to 8 MB.");
+      if (
+        !/^image\/(png|jpeg|webp)$/.test(f.type) ||
+        f.size > 3 * 1024 * 1024
+      ) {
+        fail("Choose a PNG, JPG or WebP up to 3 MB.");
         continue;
       }
       if (files.length + incoming.indexOf(f) >= 3) {
@@ -216,18 +222,9 @@ export function Reader({
         for (const [i, f] of files.entries()) {
           setFocus(i);
           progress(0);
-          const response = await fetch("/api/read-chart", {
-              method: "POST",
-              body: f.file,
-              signal,
-            }),
-            v = await response.json();
-          if (v.error) {
-            fail(v.error);
-            continue;
-          }
+          // The vision model receives the chart directly; serverless has no OCR binary.
           progress(1);
-          const key = v.symbols.includes(s) ? s : v.symbols[0],
+          const key = follow,
             current = await quote(key, signal);
           progress(2);
           const a: Analysis = {
@@ -236,19 +233,19 @@ export function Reader({
             at: Date.now(),
             src: f.src,
             s: key,
-            symbols: v.symbols,
-            figures: v.figures,
-            label: v.figures[0],
+            symbols: [key],
+            figures: [],
+            label: "",
             quote: current || undefined,
             question: question || "Compare with live price",
           };
           setResults((prev) => [...prev, a]);
           done.add(f.src);
-          await new Promise((resolve) => setTimeout(resolve, 350));
-          progress(-1);
           if (current) {
             const promptText =
-              question && question.trim() && question !== "Compare with live price"
+              question &&
+              question.trim() &&
+              question !== "Compare with live price"
                 ? question.trim()
                 : "Analyze this chart image alongside the live market data, highlighting trend structure, key levels, bullish and bearish cases, and risks.";
             const historyPayload = messages
@@ -274,6 +271,7 @@ export function Reader({
               answer?: string;
               error?: string;
               citation?: string;
+              quota?: unknown;
             } | null = null;
             if (stream.ok && stream.body) {
               const rd = stream.body
@@ -294,6 +292,8 @@ export function Reader({
                 }
               }
             }
+            if (finalData?.answer && finalData.quota === null)
+              browserUsage(owner, "image");
             const comment = finalData
               ? [finalData.answer || finalData.error, finalData.citation]
                   .filter(Boolean)
@@ -351,6 +351,7 @@ export function Reader({
             const info = JSON.parse(frame.slice(6)),
               v = info.final;
             if (v) {
+              if (v.answer && v.quota === null) browserUsage(owner, "text");
               if (v.symbol) select(v.symbol);
               const next = [
                 ...messages,
@@ -403,53 +404,62 @@ export function Reader({
           <ZoomIn size={18} />
         </button>
         <small>{new Date(a.at).toLocaleString()}</small>
-        <b>From your screenshot</b>
-        <p>
-          Check the detected symbol and price label. The chart may contain
-          several axis values.
-        </p>
-        <div className="row">
-          <select
-            aria-label="Image symbol"
-            disabled={history}
-            value={a.s}
-            onChange={async (e) => {
-              const key = e.target.value;
-              const price = await quote(key);
-              setResults((old) =>
-                old.map((x) =>
-                  x.id === a.id
-                    ? {
-                        ...x,
-                        s: key,
-                        quote: price || undefined,
-                        comment: undefined,
-                      }
-                    : x,
-                ),
-              );
-            }}
-          >
-            {a.symbols.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Image price"
-            disabled={history}
-            value={a.label}
-            onChange={(e) => {
-              const label = e.target.value;
-              setResults((old) =>
-                old.map((x) => (x.id === a.id ? { ...x, label } : x)),
-              );
-            }}
-          >
-            {a.figures.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </div>
+        {a.figures.length > 0 ? (
+          <>
+            <b>From your screenshot</b>
+            <p>
+              Check the detected symbol and price label. The chart may contain
+              several axis values.
+            </p>
+            <div className="row">
+              <select
+                aria-label="Image symbol"
+                disabled={history}
+                value={a.s}
+                onChange={async (e) => {
+                  const key = e.target.value;
+                  const price = await quote(key);
+                  setResults((old) =>
+                    old.map((x) =>
+                      x.id === a.id
+                        ? {
+                            ...x,
+                            s: key,
+                            quote: price || undefined,
+                            comment: undefined,
+                          }
+                        : x,
+                    ),
+                  );
+                }}
+              >
+                {a.symbols.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Image price"
+                disabled={history}
+                value={a.label}
+                onChange={(e) => {
+                  const label = e.target.value;
+                  setResults((old) =>
+                    old.map((x) => (x.id === a.id ? { ...x, label } : x)),
+                  );
+                }}
+              >
+                {a.figures.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </div>
+          </>
+        ) : (
+          <p>
+            Compared with {a.s}, the selected asset. Check that it matches your
+            screenshot.
+          </p>
+        )}
         <b>From live data</b>
         <small className="r3source">
           {a.s} · {line}
@@ -485,7 +495,7 @@ export function Reader({
         <small>
           {a.comment
             ? "AI-generated, not advice"
-            : "OCR comparison · Verify labels before relying on them"}
+            : "Verify chart labels before relying on them"}
         </small>
       </article>
     );
@@ -572,8 +582,8 @@ export function Reader({
                 />
                 <h2>Explore {names[follow] || follow} with Prysm</h2>
                 <p>
-                  Ask about the latest quote, or drop a chart to check its
-                  labels.
+                  Ask about the latest quote, or upload a chart for {follow} to
+                  compare it with live data.
                 </p>
               </div>
             )}
@@ -776,7 +786,7 @@ export function Reader({
                 {error}
               </span>
             ) : (
-              "PNG, JPG or WebP · Up to 3 images, 8 MB each · Remove personal details"
+              "PNG, JPG or WebP · Up to 3 images, 3 MB each · Charts go to NVIDIA for analysis. Remove personal details."
             )}
           </small>
         </>

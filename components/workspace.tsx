@@ -50,6 +50,7 @@ import type { User } from "@supabase/supabase-js";
 import { Prism, useRecords } from "./snapshot";
 import { Explorer, InstrumentView, findList, useList } from "./explorer";
 import { Reader } from "./reader";
+import { browserUsage } from "./browser-usage";
 
 import { Chart, Spark } from "./chart";
 
@@ -754,9 +755,12 @@ export default function Workspace({
     if (page === 7)
       fetch("/api/usage")
         .then((r) => r.json())
-        .then((v) => showUsage(v.messages))
+        .then((v) => {
+          const count = v.messages?.count ?? browserUsage(user.id)?.messages;
+          if (v.messages && count != null) showUsage({ count, max: v.messages.max });
+        })
         .catch(() => {});
-  }, [page]);
+  }, [page, user.id]);
   return (
     <div
       className={
@@ -1113,7 +1117,7 @@ export default function Workspace({
                   <BadgeCheck size={16} /> {plan} · Manage plan
                 </a>
                 <small>
-                  {usage && usage.count + " / " + usage.max + " messages today"}
+                  {usage && usage.count + " / " + usage.max + " messages today" + (browserOnly ? " in this browser" : "")}
                 </small>
               </div>
               <h2>Workspace data</h2>

@@ -94,7 +94,7 @@ echo 'b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897  models/q
 
 Alternatively, set ANTHROPIC_API_KEY and optionally ANTHROPIC_MODEL to use the Claude connector. This sends questions and the selected record to that service and can incur usage charges. Keep the key unset to use the local model. The Claude path is unverified in the private preview. Update the privacy notice before enabling external processing.
 
-The server checks numerical claims before releasing the text. This cannot detect all possible errors, including incorrect interpretations or numbers attached to the wrong label. The Analyst is for education only. The screenshot reader uses OCR and asks the user to select a label before comparing it with the latest quote. It does not send screenshots to a vision model. Only explicitly saved comparisons and their images are retained, in browser IndexedDB. They are scoped by workspace and can be deleted individually in Analyses. They are not cloud backups.
+The Analyst is for education only. Check figures and interpretations independently. Submitted screenshots (up to 3 MB each) go to the configured NVIDIA vision model alongside data for the selected asset. Remove personal information and confirm the symbol before submitting. Explicitly saved comparisons and images stay in browser IndexedDB, scoped by workspace, and can be deleted individually in Analyses.
 
 ### Start
 
@@ -137,7 +137,9 @@ The private preview has checkout disabled. For a live installation, the merchant
 
 Each browser return, callback or signed notification triggers a server-side check of the payment reference, live mode, status, currency and exact amount. A redirect cannot activate a plan. A verified refund or reversal revokes the applicable term. A pending checkout link expires locally after one hour. Check the original transaction before paying again. Conflicting confirmations are marked for manual review. Reconcile these against the merchant records before resolving any discrepancy.
 
-The private SQLite file includes membership and payment references, temporary checkout links and usage counts. Protect and back up persistent storage. The app does not collect card numbers, PINs or bank verification codes. The hosted provider receives the verified email, price, currency and merchant reference. Confirm that each enabled method and signed notification works on the intended deployment before accepting subscriptions.
+For Vercel, apply Supabase migrations through `004_billing.sql` before enabling the server-only `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`. Set `NEXT_PUBLIC_SUPABASE_URL` to the project API URL. Migration 004 removes client write access to membership and usage data. Review any existing verified records and resolve duplicate open reviews before migration. Without the database, Billing shows plan details and browser-local counts only. These counts do not enforce a server quota.
+
+With billing storage connected, currencies without hosted checkout use the manual transfer instructions in `components/memberships.tsx`. Check the recipient details and QR code before enabling storage. Reconcile each `Review` receipt against the merchant account, amount and currency before an administrator sets `status` to `Verified` and sets `starts` and `ends` in Unix milliseconds. The hosted provider receives the receipt email, price, currency and merchant reference. Confirm that each enabled method and signed notification works before accepting subscriptions.
 
 ## Testing
 

@@ -5,8 +5,7 @@ import { claude } from "../ai/claude";
 import {
   assets, names, periods, shift, Row, source, percent, cash,
 } from "../market";
-import { meter } from "../limits";
-import { supportedNumbers } from "../verify";
+import { allowance, consume } from "../limits";
 import { loadFeed } from "../quotes";
 
 const injection =
@@ -94,20 +93,16 @@ export async function answer(
     return Response.json({
       error: "Please ask a question about the selected asset or market data.",
     });
-  const allowance = await meter("messages", false, owner);
-  if (allowance.count >= allowance.max)
+  if (image && (!safeImage || !hasNvidia()))
+    return Response.json({ error: "This chart cannot be analyzed right now." }, { status: 400 });
+  const { messages, images } = await allowance(owner);
+  if ((messages.count ?? 0) >= messages.max || (safeImage && (images.count ?? 0) >= images.max))
     return Response.json(
-      { error: "Daily limit reached. Questions reset at midnight UTC." },
+      { error: "Daily limit reached. Allowances reset at midnight UTC." },
       { status: 429 },
     );
 
   const s2 = mentioned[0] || chosen;
-  const before = Promise.resolve();
-  let release!: () => void;
-  const queue = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await before;
   if (req.signal.aborted)
     return Response.json({ error: "Stopped." }, { status: 499 });
   update("Reading the latest quote…");
@@ -197,7 +192,8 @@ export async function answer(
 
   update("Finalizing analysis…");
   const reliable = Boolean(answer && answer.trim());
-  const quota = await meter("messages", true, owner);
+  const quota = reliable ? await consume(owner, !!safeImage) : null;
+  if (quota?.blocked) return Response.json({ error: "Daily limit reached." }, { status: 429 });
   return Response.json({
     symbol: s2,
     summary: { price, change, range: rangeLabel, label: timeLabel },

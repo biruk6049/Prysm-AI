@@ -14,17 +14,18 @@ export default function RefundsPage() {
       </p>
 
       <h2>1. Accepted Payment Methods</h2>
+      <p>
+        Check <a href="/app/billing">My subscription</a> for available methods.
+        Only send a payment when checkout is available and shows instructions for your plan.
+      </p>
       <ul>
         <li>
-          <strong>International (USD) — PayPal:</strong> Send payment to the
-          verified receiving account <strong>biruk5868@gmail.com</strong> and
-          submit your PayPal transaction ID on the billing page for
-          verification.
+          <strong>International (USD) — PayPal:</strong> Use the receiving account
+          shown at checkout and submit your PayPal transaction ID for verification.
         </li>
         <li>
-          <strong>Ethiopia (ETB) — Telebirr:</strong> Scan the official Prysm
-          Telebirr QR code on the billing page or send payment to{" "}
-          <strong>0909005450</strong>, then submit your Telebirr transaction
+          <strong>Ethiopia (ETB) — Telebirr:</strong> Use the QR code or number
+          shown at checkout, then submit your Telebirr transaction
           reference for verification.
         </li>
       </ul>

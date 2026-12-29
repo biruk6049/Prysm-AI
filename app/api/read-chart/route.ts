@@ -1,7 +1,4 @@
 import { verifiedMember, signInRequired } from "../../../lib/account";
-import { readyList } from "../../../lib/directory";
-import { meter } from "../../../lib/limits";
-import { assets, names } from "../../../lib/market";
 
 export async function POST(r: Request) {
   const member = await verifiedMember();

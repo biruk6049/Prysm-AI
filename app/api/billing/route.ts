@@ -6,6 +6,8 @@ import {
 } from "../../../lib/account";
 import {
   dashboard,
+  BillingError,
+  resume,
   startCheckout,
   submitManualPayment,
   verifyPayment,
@@ -49,6 +51,7 @@ export async function POST(req: Request) {
       return json(await startCheckout(user.id, email, b));
     }
     if (typeof b?.ref === "string") {
+      if (b.action === "resume") return json(await resume(user.id, b.ref));
       if (b.action === "verify") {
         await verifyPayment(b.ref, user.id);
         return json(await dashboard(user.id));
@@ -56,10 +59,11 @@ export async function POST(req: Request) {
     }
     return json({ error: "Unknown request." }, 400);
   } catch (e) {
+    if (e instanceof BillingError) return json({ error: e.message }, 400);
     return json(
       {
         error:
-          "Chapa could not be reached. Check payment history before trying again.",
+          "Billing is temporarily unavailable. If you already paid, keep your receipt and contact support before paying again.",
       },
       503,
     );
