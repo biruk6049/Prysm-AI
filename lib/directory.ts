@@ -1,5 +1,5 @@
 import { fetch, EnvHttpProxyAgent } from "undici";
-import { sbOpt, supabase } from "./db";
+import { hasAdminDb, supabase } from "./db";
 
 export type Instrument = {
   symbol: string;
@@ -41,8 +41,8 @@ async function loadFromSupabase() {
     .from("assets")
     .select("symbol, name, class, exchange, provider_symbol")
     .eq("active", true);
-  if (error || !data) return;
-  const list = new Map<string, Instrument>();
+  if (error || !data?.length) return;
+  const list = new Map(current);
   for (const r of data) {
     list.set(r.symbol, {
       symbol: r.symbol,
@@ -58,7 +58,7 @@ async function loadFromSupabase() {
 
 async function ensureLoaded() {
   if (loaded) return;
-  await loadFromSupabase();
+  if (hasAdminDb) await loadFromSupabase();
   if (!loaded) {
     // Fallback to initial assets if Supabase is empty
     loaded = true;

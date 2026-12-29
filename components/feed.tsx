@@ -11,16 +11,13 @@ export function useFeed(symbols = "", compact = false) {
     if (symbols === "-") return;
     let source: EventSource | undefined, timeout: number;
     function fail() {
-      setFeed(undefined);
+      // EventSource reconnects automatically. Keep the timestamped last chart.
       setError(true);
     }
     function attach() {
       source?.close();
       window.clearTimeout(timeout);
-      if (document.hidden) {
-        setFeed(undefined);
-        return;
-      }
+      if (document.hidden) return;
       source = new EventSource(
         "/api/stream" +
           (symbols
@@ -29,7 +26,7 @@ export function useFeed(symbols = "", compact = false) {
               (compact ? "&compact=1" : "")
             : ""),
       );
-      timeout = window.setTimeout(fail, 18000);
+      timeout = window.setTimeout(fail, 30000);
       source.onmessage = (e) => {
         window.clearTimeout(timeout);
         const f: Feed = JSON.parse(e.data);
@@ -37,9 +34,7 @@ export function useFeed(symbols = "", compact = false) {
         else {
           setFeed((prev) => ({
             ...f,
-            history: Object.keys(f.history).length
-              ? f.history
-              : prev?.history || {},
+            history: { ...prev?.history, ...f.history },
           }));
           setError(false);
         }

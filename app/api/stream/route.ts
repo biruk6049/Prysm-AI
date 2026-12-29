@@ -1,7 +1,8 @@
 import { verifiedMember, signInRequired } from "../../../lib/account";
 import { readyList, lookup } from "../../../lib/directory";
 import { hub } from "../../../lib/hub";
-import { loadFeed } from "../../../lib/quotes";
+import { loadFeed, type Feed } from "../../../lib/quotes";
+import { hasAdminDb } from "../../../lib/db";
 import { assets } from "../../../lib/market";
 import { record } from "../../../lib/records";
 export const dynamic = "force-dynamic";
@@ -28,32 +29,40 @@ export async function GET(req: Request) {
   req.signal.addEventListener("abort", halt, { once: true });
   const body = new ReadableStream({
     start(controller) {
+      function publish(data: Feed) {
+        if (stop) return;
+        controller.enqueue(new TextEncoder().encode(
+          "data: " + JSON.stringify({ ...data, errors: hub.errors }) + "\n\n",
+        ));
+      }
       const send = async () => {
         try {
           const full = Date.now() > nextHistory;
-          const data = await loadFeed(
+          const batch = loadFeed(
             symbols,
             full,
             !req.url.includes("compact"),
           );
+          // Show the selected chart without waiting for slower watchlist providers.
+          // loadFeed shares in-flight quote and candle requests through its cache.
+          if (nextHistory === 0 && symbols.length > 1) {
+            const first = symbols[0];
+            const selected = await loadFeed([first], true, false);
+            if (selected.quotes[first] && selected.history[first]) publish(selected);
+          }
+          const data = await batch;
           if (full)
             nextHistory =
               Date.now() +
               (symbols.some((s) => !data.history[s]?.length) ? 15000 : 300000);
           if (stop) return;
+          publish(data);
           try {
-            if (full && symbols.every((s) => assets.includes(s)))
+            if (hasAdminDb && full && symbols.every((s) => assets.includes(s)))
               await record(data);
           } catch {
             console.error("Snapshot storage unavailable");
           }
-          controller.enqueue(
-            new TextEncoder().encode(
-              "data: " +
-                JSON.stringify({ ...data, errors: hub.errors }) +
-                "\n\n",
-            ),
-          );
           if (!stop)
             timer = setTimeout(
               send,

@@ -181,10 +181,13 @@ const blank = { id: 0, title: "", text: "", s: "BTC", day: "" };
 export default function Workspace({
   plan,
   user,
+  browserOnly = false,
 }: {
   plan: string;
   user: Pick<User, "id" | "email" | "user_metadata">;
+  browserOnly?: boolean;
 }) {
+  const localKey = `prysm:workspace:${user.id}`;
   const [usage, showUsage] = useState<{ count: number; max: number }>();
 
   const [sync, status] = useState("Connecting…");
@@ -286,6 +289,24 @@ export default function Workspace({
     const symbol = url.searchParams.get("asset");
     let stopped = false;
     async function restore() {
+      if (browserOnly) {
+        let value = pStart;
+        try {
+          const saved = JSON.parse(localStorage.getItem(localKey) || "null");
+          if (saved && assets.includes(saved.s) && Array.isArray(saved.watch) &&
+              Array.isArray(saved.notes) && Array.isArray(saved.saved) && saved.name?.trim())
+            value = { ...pStart, ...saved };
+          status("Saved in this browser only");
+        } catch {
+          status("Storage unavailable · changes are temporary");
+        }
+        lastSaved.current = JSON.stringify(value);
+        if (symbol && assets.includes(symbol)) value = { ...value, s: symbol };
+        setP(value);
+        rename(value.name);
+        setReady(true);
+        return;
+      }
       try {
         const result = await fetch("/api/workspace");
         const row = await result.json();
@@ -347,6 +368,16 @@ export default function Workspace({
   useEffect(() => {
     if (!ready || lastSaved.current === JSON.stringify(p)) return;
     lastSaved.current = JSON.stringify(p);
+    if (browserOnly) {
+      try {
+        localStorage.setItem(localKey, lastSaved.current);
+        status("Saved in this browser only");
+      } catch {
+        status("Storage unavailable · changes are temporary");
+        notify("Could not save in this browser. Export your data in Settings.");
+      }
+      return;
+    }
     status("Saving…");
     pending.current = pending.current
       .then(async () => {
@@ -367,7 +398,7 @@ export default function Workspace({
         status("Sync failed · reload before editing");
         notify("Sync failed. Export your data in Settings before reloading.");
       });
-  }, [p, ready, user]);
+  }, [p, ready, user, browserOnly, localKey]);
   useEffect(() => {
     const timer = setTimeout(() => notify(""), 2800);
     return () => clearTimeout(timer);
@@ -1134,7 +1165,7 @@ export default function Workspace({
                 and volume. The Analyst runs on the server. Prysm requests
                 Coinbase ticks and checks Nasdaq every 30 seconds. The chart
                 uses six-hour or daily candles and can lag the latest quote.
-                Notes sync to your verified account. Export them in Settings
+                {browserOnly ? "Notes stay in this browser." : "Notes sync to your verified account."} Export them in Settings
                 before clearing your browser.
               </p>
             </section>

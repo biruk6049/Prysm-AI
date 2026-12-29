@@ -1,13 +1,13 @@
-const CACHE_NAME = "prysm-v1";
+const CACHE_NAME = "prysm-static-v2";
 const STATIC_ASSETS = [
-  "/",
   "/mark.svg",
   "/manifest.json",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -15,30 +15,19 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Only cache same-origin GET requests
-  if (request.method !== "GET" || url.origin !== self.location.origin) {
+  // Authenticated pages, API responses and live streams must go to the network.
+  if (request.method !== "GET" || url.origin !== self.location.origin ||
+      !STATIC_ASSETS.includes(url.pathname) || url.search) {
     return;
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (!response.ok || response.status !== 200) return response;
-        const clone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-        return response;
-      });
-    }),
+    caches.open(CACHE_NAME).then(async (cache) => (await cache.match(request)) || fetch(request)),
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)),
-      ),
-    ),
+    caches.delete("prysm-v1").then(() => self.clients.claim()),
   );
 });

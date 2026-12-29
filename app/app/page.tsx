@@ -1,4 +1,5 @@
 import { access } from "../../lib/billing";
+import { hasAdminDb } from "../../lib/db";
 import Workspace from "../../components/workspace";
 import { redirect } from "next/navigation";
 import { client, verifiedMember } from "../../lib/account";
@@ -16,5 +17,6 @@ export default async function Home() {
           : "Member",
     },
   };
-  return <Workspace plan={plan} user={user} />;
+  return <Workspace plan={plan} user={user}
+    browserOnly={!hasAdminDb && member.id.startsWith("firebase:")} />;
 }

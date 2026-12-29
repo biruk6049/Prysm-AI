@@ -21,8 +21,12 @@ export function useRecords(update?: unknown) {
   useEffect(() => {
     const c = new AbortController();
     fetch("/api/records", { signal: c.signal })
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw Error("Archive unavailable");
+        return r.json();
+      })
       .then((v) => {
+        if (!Array.isArray(v?.rows)) throw Error("Invalid archive");
         set(v);
         fail(false);
       })

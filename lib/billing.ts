@@ -1,6 +1,6 @@
 import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
 import { fetch } from "undici";
-import { sb, sbOpt, supabase } from "./db";
+import { hasAdminDb, supabase } from "./db";
 
 export const tiers = {
   Free: { messages: 60, images: 10 },
@@ -52,6 +52,10 @@ function requireThat(ok: unknown, message: string): asserts ok {
 }
 
 export async function access(owner: string, now = Date.now()) {
+  if (!hasAdminDb) {
+    return { plan: "Free" as Plan, term: null, until: null, method: null,
+      currency: null, limits: tiers.Free };
+  }
   const { data: sub } = await supabase
     .from("memberships_v1")
     .select("plan, term, ends, status")
