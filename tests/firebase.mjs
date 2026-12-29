@@ -26,7 +26,10 @@ const user = {
   emailVerified: true,
 };
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://offline.invalid";
-process.env.SUPABASE_SECRET_KEY = "offline-test-only";
+const tokenOnly = process.argv.includes("--token-only");
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (tokenOnly) delete process.env.SUPABASE_SECRET_KEY;
+else process.env.SUPABASE_SECRET_KEY = "offline-test-only";
 const tables = new Map();
 mock.method(globalThis, "fetch", async (request, init) => {
   const url = new URL(request.url || request);
@@ -47,7 +50,7 @@ mock.method(globalThis, "fetch", async (request, init) => {
   }
   if (init.method === "PATCH") {
     if (url.searchParams.get("revision") !== `eq.${row?.revision}`)
-      return Response.json([], { status: 406 });
+      return Response.json([]);
     Object.assign(row, body);
     return Response.json(row);
   }
@@ -119,11 +122,19 @@ for (const updated of [
 }
 for (const provider of ["password", "google.com"]) {
   lookup();
-  const member = await f.validateFirebaseToken(
-    await sign({ firebase: { sign_in_provider: provider } }),
-  );
+  const token = await sign({ firebase: { sign_in_provider: provider } });
+  const member = await f.validateFirebaseToken(token);
   assert.equal(member.id, "firebase:" + project + ":user1");
-  const cookie = await f.startFirebaseSession(member);
+  const cookie = await f.startFirebaseSession(member, token);
+  if (tokenOnly) {
+    lookup();
+    assert.equal((await f.firebaseMember(cookie)).id, member.id);
+    lookup({ disabled: true });
+    assert.equal(await f.firebaseMember(cookie), null);
+    assert.equal(await f.firebaseMember("invalid"), null);
+    continue;
+  }
+  assert.notEqual(cookie, token);
   assert.equal((await f.firebaseMember(cookie)).id, member.id);
   await f.revokeFirebaseSession(cookie);
   assert.equal(await f.firebaseMember(cookie), null);
