@@ -88,7 +88,7 @@ export async function POST(req: Request) {
     );
   revokePasskey(jar.get(keyCookie)?.value);
   if (jar.has(firebaseCookie)) {
-    revokeFirebaseSession(jar.get(firebaseCookie)?.value);
+    await revokeFirebaseSession(jar.get(firebaseCookie)?.value);
     jar.delete(firebaseCookie);
   }
   for (const c of jar.getAll())

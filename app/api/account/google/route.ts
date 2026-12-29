@@ -63,10 +63,10 @@ export async function POST(req: Request) {
     );
   revokePasskey(jar.get(keyCookie)?.value);
   if (jar.has(keyCookie)) jar.delete(keyCookie);
-  revokeFirebaseSession(jar.get(firebaseCookie)?.value);
+  await revokeFirebaseSession(jar.get(firebaseCookie)?.value);
   for (const item of jar.getAll())
     if (/^sb-.*-auth-token(\.\d+)?$/.test(item.name)) jar.delete(item.name);
-  jar.set(firebaseCookie, startFirebaseSession(user), {
+  jar.set(firebaseCookie, await startFirebaseSession(user), {
     ...flags,
     expires: new Date(user.expires * 1000),
   });

@@ -1,5 +1,5 @@
 import { lookup, readyList } from "../directory";
-import { nvidia } from "./nvidia";
+import { hasNvidia, nvidia } from "./nvidia";
 import { openAI } from "./openai";
 import { claude } from "../ai/claude";
 import {
@@ -181,7 +181,7 @@ export async function answer(
 
   // Vercel: require a hosted AI provider. No local model fallback.
   const answer =
-    process.env.NVIDIA_API_KEY?.trim()
+    hasNvidia()
       ? await nvidia(q, facts + " " + citation, req.signal, safeHistory, safeImage)
       : process.env.OPENAI_API_KEY?.trim()
         ? await openAI(q, facts + " " + citation, req.signal, safeHistory)
@@ -197,7 +197,7 @@ export async function answer(
 
   update("Finalizing analysis…");
   const reliable = Boolean(answer && answer.trim());
-  const quota = meter("messages", true, owner);
+  const quota = await meter("messages", true, owner);
   return Response.json({
     symbol: s2,
     summary: { price, change, range: rangeLabel, label: timeLabel },

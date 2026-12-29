@@ -155,7 +155,7 @@ async function handle(req: Request) {
       jar.delete(keyCookie);
     }
     if (jar.has(firebaseCookie)) {
-      revokeFirebaseSession(jar.get(firebaseCookie)?.value);
+      await revokeFirebaseSession(jar.get(firebaseCookie)?.value);
       jar.delete(firebaseCookie);
     }
     if (
@@ -307,7 +307,7 @@ async function handle(req: Request) {
     jar.delete(keyCookie);
   }
   if (jar.has(firebaseCookie)) {
-    revokeFirebaseSession(jar.get(firebaseCookie)?.value);
+    await revokeFirebaseSession(jar.get(firebaseCookie)?.value);
     jar.delete(firebaseCookie);
   }
   if (!data.user?.email_confirmed_at || data.user.is_anonymous)

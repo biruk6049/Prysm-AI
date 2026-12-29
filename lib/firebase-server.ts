@@ -1,15 +1,13 @@
 import { randomBytes, createHash } from "node:crypto";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { EnvHttpProxyAgent, fetch as request } from "undici";
-import { sbOpt, supabase } from "./db";
+import { hasAdminDb, sbOpt, supabase } from "./db";
 
 export const firebaseCookie = "prysm-firebase";
 export function firebaseConfig() {
-  const {
-    FIREBASE_PROJECT_ID: projectId,
-    FIREBASE_WEB_API_KEY: apiKey,
-    FIREBASE_APP_ID: appId,
-  } = process.env;
+  const projectId = process.env.FIREBASE_PROJECT_ID || process.env.firebase_project_id;
+  const apiKey = process.env.FIREBASE_WEB_API_KEY || process.env.firebase_web_api_key;
+  const appId = process.env.FIREBASE_APP_ID || process.env.firebase_app_id;
   if (
     !projectId ||
     !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) ||
@@ -28,7 +26,7 @@ export function firebaseConfig() {
 }
 const dispatcher = new EnvHttpProxyAgent();
 const keys = createRemoteJWKSet(
-  new URL("https://www.googleapis.com/oauth2/v3/certs"),
+  new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
   {
     [customFetch]: async (url, options) =>
       (await request(url, {
@@ -43,42 +41,78 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 export async function validateFirebaseToken(token: string) {
   const config = firebaseConfig();
-  if (!config) return null;
-  try {
-    const { payload } = await jwtVerify(token, keys, {
-      algorithms: ["RS256"],
-      issuer: ["https://securetoken.google.com/" + config.projectId],
-      audience: config.projectId,
-    });
-    return {
-      id: payload.sub,
-      email: payload.email as string,
-      displayName: payload.name as string || "",
-      expires: (payload.exp as number) * 1000,
-    };
-  } catch {
-    return null;
-  }
+  if (!config || !token || token.length > 3800) return null;
+  const { payload } = await jwtVerify(token, keys, {
+    algorithms: ["RS256"],
+    issuer: "https://securetoken.google.com/" + config.projectId,
+    audience: config.projectId,
+    requiredClaims: ["sub", "email", "email_verified", "exp", "iat", "auth_time"],
+    maxTokenAge: "1h",
+  });
+  const provider = payload.firebase as { sign_in_provider?: string; tenant?: string } | undefined;
+  if (
+    !payload.sub || !payload.exp || payload.email_verified !== true ||
+    typeof payload.email !== "string" || !payload.email ||
+    typeof payload.auth_time !== "number" || payload.auth_time > nowSec() + 30 ||
+    provider?.tenant || !["google.com", "password"].includes(provider?.sign_in_provider || "")
+  ) return null;
+
+  // Check that the account is still enabled and the token has not been revoked.
+  const lookup = await request(
+    "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + config.apiKey,
+    {
+      dispatcher, method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: token }),
+    },
+  );
+  if (!lookup.ok) return null;
+  const result = await lookup.json() as { users?: Array<{
+    localId: string; email: string; emailVerified: boolean; disabled?: boolean;
+    validSince?: string; displayName?: string;
+  }> };
+  const user = result.users?.[0];
+  if (!user || user.disabled || !user.emailVerified || user.localId !== payload.sub ||
+      user.email !== payload.email || Number(user.validSince || 0) > payload.auth_time) return null;
+  return {
+    id: `firebase:${config.projectId}:${payload.sub}`,
+    email: user.email,
+    displayName: user.displayName || "",
+    expires: Math.min(payload.exp, nowSec() + 3600),
+  };
 }
 
-export function startFirebaseSession(
+export async function startFirebaseSession(
   identity: NonNullable<Awaited<ReturnType<typeof validateFirebaseToken>>>,
+  idToken?: string,
 ) {
+  // Without an admin database, revalidate the short-lived Firebase token on
+  // each request. Only the HTTP-only session cookie carries it.
+  if (!hasAdminDb && idToken) return idToken;
   const value = randomBytes(32).toString("base64url");
-  void supabase.from("firebase_sessions_v1").upsert({
+  const { error } = await supabase.from("firebase_sessions_v1").insert({
     digest: digest(value),
     project: identityProject()!,
     owner: identity.id,
     email: identity.email,
     display_name: identity.displayName,
     expires: identity.expires,
-  }, { onConflict: "digest" });
+  });
+  if (error) throw error;
   return value;
 }
 
 export async function firebaseMember(value?: string) {
   const project = identityProject();
-  if (!project || !value || !/^[\w-]{43}$/.test(value)) return null;
+  if (!hasAdminDb && value?.startsWith("eyJ")) {
+    const identity = await validateFirebaseToken(value).catch(() => null);
+    return identity && {
+      id: identity.id,
+      email: identity.email,
+      user_metadata: { display_name: identity.displayName },
+    };
+  }
+  if (!hasAdminDb || !project || !value || !/^[\w-]{43}$/.test(value)) return null;
   const row = await sbOpt<{
     owner: string;
     email: string;
@@ -101,9 +135,11 @@ export async function firebaseMember(value?: string) {
     : null;
 }
 
-export function revokeFirebaseSession(value?: string) {
-  if (value)
-    void supabase.from("firebase_sessions_v1").delete().eq("digest", digest(value));
+export async function revokeFirebaseSession(value?: string) {
+  if (hasAdminDb && value && /^[\w-]{43}$/.test(value)) {
+    const { error } = await supabase.from("firebase_sessions_v1").delete().eq("digest", digest(value));
+    if (error) throw error;
+  }
 }
 
 export async function readFirebaseWorkspace(id: string) {
@@ -142,6 +178,7 @@ export async function saveFirebaseWorkspace(
       revision: 1,
       state: content,
     });
+    if (error?.code === "23505") return null;
     if (error) throw error;
     return { revision: 1 };
   }
@@ -149,7 +186,7 @@ export async function saveFirebaseWorkspace(
 
 // Google Identity Services can run independently of Firebase. Never join accounts by email.
 export function googleWebClient() {
-  const client = process.env.GOOGLE_CLIENT_ID?.trim();
+  const client = (process.env.GOOGLE_CLIENT_ID || process.env.google_client_id)?.trim();
   return client &&
     /^\d+-[\w-]+\.apps\.googleusercontent\.com$/.test(client) &&
     !firebaseConfig()

@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   if (!user) return signInRequired();
   if (!validPost(req)) return json({ error: "Invalid request." }, 400);
 
-  const secret = process.env.PRYSM_VERIFICATION_SECRET;
+  const secret = process.env.PRYSM_VERIFICATION_SECRET || process.env.prysm_verification_secret;
   if (!secret)
     return json(
       { error: "Public feed is not configured on this server." },

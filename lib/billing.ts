@@ -72,13 +72,19 @@ export async function access(owner: string, now = Date.now()) {
   };
 }
 
+function chapaKey() {
+  return process.env.CHAPA_SECRET_KEY || process.env.CHAPA_API_KEY ||
+    process.env.chapa_secret_key || process.env.chapa_api_key;
+}
+
 export function paymentReady(currency: Currency) {
+  const key = chapaKey();
   return !!(
-    process.env.CHAPA_SECRET_KEY &&
-    !/TEST/i.test(process.env.CHAPA_SECRET_KEY) &&
-    process.env.CHAPA_WEBHOOK_SECRET &&
+    key &&
+    !/TEST/i.test(key) &&
+    (process.env.CHAPA_WEBHOOK_SECRET || process.env.chapa_webhook_secret) &&
     process.env.PRYSM_ORIGIN?.startsWith("https://") &&
-    process.env.CHAPA_CURRENCIES?.split(",").map((v) => v.trim()).includes(currency)
+    (process.env.CHAPA_CURRENCIES || process.env.chapa_currencies)?.split(",").map((v) => v.trim()).includes(currency)
   );
 }
 
@@ -175,7 +181,7 @@ async function chapa(path: string, body?: object) {
   const response = await fetch("https://api.chapa.co/v1/transaction/" + path, {
     method: body ? "POST" : "GET",
     headers: {
-      Authorization: "Bearer " + process.env.CHAPA_SECRET_KEY,
+      Authorization: "Bearer " + chapaKey(),
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -258,14 +264,15 @@ export async function verifyPayment(
 ) {
   const { data: row } = await supabase.from("memberships_v1").select("*").eq("ref", ref).single();
   requireThat(row, "Payment reference not found.");
-  requireThat(!!process.env.CHAPA_SECRET_KEY && !/TEST/i.test(process.env.CHAPA_SECRET_KEY), "Payment verification is unavailable.");
+  const key = chapaKey();
+  requireThat(!!key && !/TEST/i.test(key), "Payment verification is unavailable.");
   const r = await chapa("verify/" + encodeURIComponent(row.ref));
   requireThat(r.tx_ref === row.ref && r.mode === "live", "Provider details did not match.");
   return "Verified";
 }
 
 export function signedEvent(raw: string, signature: string) {
-  const secret = process.env.CHAPA_WEBHOOK_SECRET;
+  const secret = process.env.CHAPA_WEBHOOK_SECRET || process.env.chapa_webhook_secret;
   if (!secret || !/^[a-f0-9]{64}$/i.test(signature)) return false;
   const hash = createHmac("sha256", secret).update(raw).digest();
   return timingSafeEqual(hash, Buffer.from(signature, "hex"));

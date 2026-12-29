@@ -25,7 +25,39 @@ const user = {
   email: "reader@example.org",
   emailVerified: true,
 };
-process.env.PRYSM_DB = ":memory:";
+process.env.NEXT_PUBLIC_SUPABASE_URL = "https://offline.invalid";
+process.env.SUPABASE_SECRET_KEY = "offline-test-only";
+const tables = new Map();
+mock.method(globalThis, "fetch", async (request, init) => {
+  const url = new URL(request.url || request);
+  assert.equal(url.origin, "https://offline.invalid");
+  const table = url.pathname.split("/").at(-1);
+  const field = table === "firebase_sessions_v1" ? "digest" : "owner";
+  const body = init.body && JSON.parse(init.body);
+  const id = table + ":" + (body?.[field] || url.searchParams.get(field)?.slice(3));
+  const row = tables.get(id);
+  if (init.method === "POST") {
+    if (row) return Response.json({ code: "23505" }, { status: 409 });
+    tables.set(id, body);
+    return new Response(null, { status: 201 });
+  }
+  if (init.method === "DELETE") {
+    tables.delete(id);
+    return new Response(null, { status: 204 });
+  }
+  if (init.method === "PATCH") {
+    if (url.searchParams.get("revision") !== `eq.${row?.revision}`)
+      return Response.json([], { status: 406 });
+    Object.assign(row, body);
+    return Response.json(row);
+  }
+  if (row?.expires) {
+    assert.equal(url.searchParams.get("project"), "eq." + project);
+    assert.match(url.searchParams.get("expires"), /^gt\.\d+$/);
+    if (row.expires <= seconds) return Response.json([]);
+  }
+  return Response.json(row ? [row] : []);
+});
 delete process.env.FIREBASE_PROJECT_ID;
 const f = await import("../lib/firebase-server.ts");
 assert.equal(f.firebaseConfig(), null);
@@ -91,21 +123,21 @@ for (const provider of ["password", "google.com"]) {
     await sign({ firebase: { sign_in_provider: provider } }),
   );
   assert.equal(member.id, "firebase:" + project + ":user1");
-  const cookie = f.startFirebaseSession(member);
-  assert.equal(f.firebaseMember(cookie).id, member.id);
-  f.revokeFirebaseSession(cookie);
-  assert.equal(f.firebaseMember(cookie), null);
-  const expired = f.startFirebaseSession({ ...member, expires: seconds - 1 });
-  assert.equal(f.firebaseMember(expired), null);
+  const cookie = await f.startFirebaseSession(member);
+  assert.equal((await f.firebaseMember(cookie)).id, member.id);
+  await f.revokeFirebaseSession(cookie);
+  assert.equal(await f.firebaseMember(cookie), null);
+  const expired = await f.startFirebaseSession({ ...member, expires: seconds - 1 });
+  assert.equal(await f.firebaseMember(expired), null);
 }
 const owner = "firebase:" + project + ":user1";
-assert.deepEqual(f.saveFirebaseWorkspace(owner, 0, { name: "Reader" }), {
+assert.deepEqual(await f.saveFirebaseWorkspace(owner, 0, { name: "Reader" }), {
   revision: 1,
 });
-assert.equal(f.saveFirebaseWorkspace(owner, 0, {}), null);
-assert.equal(f.saveFirebaseWorkspace(owner, 2, {}), null);
-assert.equal(f.readFirebaseWorkspace(owner).state.name, "Reader");
-assert.equal(f.readFirebaseWorkspace(owner + "2").revision, 0);
+assert.equal(await f.saveFirebaseWorkspace(owner, 0, {}), null);
+assert.equal(await f.saveFirebaseWorkspace(owner, 2, {}), null);
+assert.equal((await f.readFirebaseWorkspace(owner)).state.name, "Reader");
+assert.equal((await f.readFirebaseWorkspace(owner + "2")).revision, 0);
 agent.assertNoPendingInterceptors();
 mock.restoreAll();
 await agent.close();

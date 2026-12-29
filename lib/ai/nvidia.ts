@@ -49,6 +49,17 @@ type Choice = {
   };
 };
 
+function nvidiaKey() {
+  return (process.env.NVIDIA_API_KEY || process.env.nvidia_api_key)?.trim()
+    .replace(/,$/, "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "");
+}
+
+export function hasNvidia() {
+  return !!nvidiaKey();
+}
+
 export async function nvidia(
   question: string,
   record: string,
@@ -56,13 +67,11 @@ export async function nvidia(
   history: ChatTurn[] = [],
   image?: string,
 ) {
-  const key = process.env.NVIDIA_API_KEY?.trim()
-    .replace(/,$/, "")
-    .trim()
-    .replace(/^['"]|['"]$/g, "");
+  const key = nvidiaKey();
   if (!key) throw Error("NVIDIA NIM is not configured");
   const model =
-    process.env.NVIDIA_MODEL?.trim() || "nvidia/nemotron-3.5-super-vl-120b-a12b";
+    process.env.NVIDIA_MODEL?.trim() || process.env.nvidia_model?.trim() ||
+    "nvidia/nemotron-3.5-super-vl-120b-a12b";
   const textPayload = JSON.stringify({ record, question });
   const userContent = image
     ? [
@@ -101,7 +110,7 @@ export async function nvidia(
     } | null;
     const msg =
       res.status === 401
-        ? "NVIDIA API key was rejected (401). Check NVIDIA_API_KEY in .env.local."
+        ? "NVIDIA rejected the server API key."
         : res.status === 429
           ? "NVIDIA NIM rate limit reached. Please retry in a moment."
           : body?.detail ||

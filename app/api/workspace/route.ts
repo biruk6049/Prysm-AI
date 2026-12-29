@@ -77,7 +77,7 @@ export async function POST(req: Request) {
     user.id.startsWith("firebase:") ||
     user.id.startsWith("passkey:")
   ) {
-    const write = saveFirebaseWorkspace(user.id, revision, state);
+    const write = await saveFirebaseWorkspace(user.id, revision, state);
     return write
       ? json(write)
       : json({ error: "Save conflict. Export changes and reload." }, 409);
