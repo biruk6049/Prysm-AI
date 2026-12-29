@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
+import { origin } from "./lib/origin";
 
 // This is only an early redirect. The server verifies all private data requests with the selected provider.
 export async function proxy(req: NextRequest) {
@@ -32,7 +33,7 @@ export async function proxy(req: NextRequest) {
                 ...options,
                 path: "/",
                 httpOnly: true,
-                secure: process.env.PRYSM_ORIGIN?.startsWith("https:") === true,
+                secure: origin.startsWith("https:"),
                 sameSite: "lax",
               });
           },
@@ -47,7 +48,7 @@ export async function proxy(req: NextRequest) {
   const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
   const login = new URL(
     "/login",
-    local ? "http://" + host : process.env.PRYSM_ORIGIN || req.nextUrl.origin,
+    local ? "http://" + host : origin.startsWith("https:") ? origin : req.nextUrl.origin,
   );
   login.searchParams.set("next", req.nextUrl.pathname + req.nextUrl.search);
   return NextResponse.redirect(login, {

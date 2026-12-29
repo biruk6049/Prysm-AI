@@ -1,8 +1,7 @@
 import { MetadataRoute } from "next";
+import { origin as base } from "../lib/origin";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = process.env.PRYSM_ORIGIN || "http://localhost:3000";
-
   return [
     {
       url: base,

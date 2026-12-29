@@ -2,12 +2,13 @@ import { passkeyMember, keyCookie } from "./passkeys";
 import { createServerClient } from "@supabase/ssr";
 import { firebaseMember, firebaseCookie } from "./firebase-server";
 import { cookies } from "next/headers";
+import { origin } from "./origin";
 import { EnvHttpProxyAgent, fetch as request } from "undici";
 const agent = new EnvHttpProxyAgent();
 export const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
 export const hasSupabase = !!(url && key);
-export const origin = process.env.PRYSM_ORIGIN || "http://localhost:3000";
+export { origin };
 export { safePath } from "./paths";
 export async function client(readOnly = false) {
   if (!hasSupabase) return null;
