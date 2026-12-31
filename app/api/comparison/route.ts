@@ -10,6 +10,6 @@ export async function GET(req: Request) {
   if (!s) return Response.json(null, { status: 404 });
   const feed = await loadFeed([s], false);
   return Response.json(feed.quotes[s] || null, {
-    headers: { "Cache-Control": "no-store" },
+    headers: { "Cache-Control": "private, no-store" },
   });
 }

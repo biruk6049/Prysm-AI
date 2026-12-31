@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "../validation";
 import { currencies } from "./pairs";
 
 export const dayMs = 86400000;

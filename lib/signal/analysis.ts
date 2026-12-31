@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "../validation";
 import { allIndicators } from "../indicators";
 import type { Row } from "../market";
 import type { Quote } from "../quotes";

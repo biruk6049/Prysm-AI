@@ -6,6 +6,6 @@ export async function GET() {
   if (!member) return signInRequired();
 
   return Response.json(await loadFeed(), {
-    headers: { "Cache-Control": "private, max-age=10" },
+    headers: { "Cache-Control": "private, no-store" },
   });
 }

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "../validation";
 
 const zone = z.object({ low: z.number(), high: z.number() }).nullable();
 export const SignalSchema = z.object({

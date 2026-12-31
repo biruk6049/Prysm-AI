@@ -18,6 +18,6 @@ export async function GET() {
       name,
       provider_symbol,
     ]),
-    { headers: { "Cache-Control": "private, max-age=300" } },
+    { headers: { "Cache-Control": "private, no-store" } },
   );
 }

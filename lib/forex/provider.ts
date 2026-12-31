@@ -1,5 +1,5 @@
 import { Redis } from "@upstash/redis";
-import { z } from "zod";
+import { z } from "../validation";
 import type { MarketDataProvider, Timeframe, Candle } from "../market-data";
 import type { Quote } from "../quotes";
 import { marketOpen } from "../signal/hours";

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "../validation";
 
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 export const preferences = z.strictObject({
