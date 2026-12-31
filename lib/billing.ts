@@ -2,6 +2,7 @@ import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
 import { fetch } from "undici";
 import { hasAdminDb, supabase } from "./db";
 import { origin } from "./origin";
+import { recordEvent } from "./settings/store";
 
 export const tiers = {
   Free: { messages: 60, images: 10 },
@@ -495,7 +496,11 @@ export async function verifyPayment(
   if (error?.code === "23505")
     throw new BillingError("This payment reference has already been used.");
   if (error) throw error;
-  if (data) return data.status as string;
+  if (data) {
+    if (data.status === "Verified" || data.status === "Reversed")
+      await recordEvent(row.owner, "plan_change");
+    return data.status as string;
+  }
   const latest = await order(ref, owner);
   if (latest.status !== patch.status)
     throw Error("Concurrent payment update. Retry verification.");

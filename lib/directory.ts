@@ -1,11 +1,12 @@
 import { fetch, EnvHttpProxyAgent } from "undici";
 import { hasAdminDb, supabase } from "./db";
+import { pairs, pairName } from "./forex/pairs";
 
 export type Instrument = {
   symbol: string;
   name: string;
   exchange: string;
-  class: "crypto" | "stock";
+  class: "crypto" | "stock" | "forex";
   provider_symbol: string;
 };
 
@@ -33,7 +34,10 @@ const initial: Instrument[] = initialAssets.map((symbol) => ({
   provider_symbol: crypto(symbol) ? symbol + "-USD" : symbol,
 }));
 
-let current = new Map(initial.map((r) => [r.symbol, r]));
+const fx: Instrument[] = pairs.map(symbol => ({
+  symbol, name: pairName(symbol), class: "forex", exchange: "FX", provider_symbol: symbol,
+}));
+let current = new Map([...initial, ...fx].map((r) => [r.symbol, r]));
 let loaded = false;
 
 async function loadFromSupabase() {
@@ -52,6 +56,7 @@ async function loadFromSupabase() {
       provider_symbol: r.provider_symbol,
     });
   }
+  for (const item of fx) list.set(item.symbol, item);
   current = list;
   loaded = true;
 }
@@ -164,6 +169,7 @@ export async function refresh() {
   const { error } = await supabase.from("assets").upsert(rows);
   if (error) throw error;
 
+  for (const item of fx) list.set(item.symbol, item);
   current = list;
   loaded = true;
 }

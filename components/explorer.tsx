@@ -16,6 +16,10 @@ import { Coin } from "./coin";
 import { Chart, Spark } from "./chart";
 import { useFeed } from "./feed";
 import { Reader } from "./reader";
+import { LatestSignal, type useSignals } from "./signal/log";
+import { isForex, marketSlug, fxPrice } from "../lib/forex/pairs";
+import { ForexChart } from "./forex/chart";
+import { ForexTools } from "./forex/tools";
 
 type Item = [string, string, string];
 const initial: Item[] = assets.map((s) => [
@@ -37,15 +41,12 @@ export function useList(enabled = true) {
   return items;
 }
 export function findList(items: Item[], q: string, kind: string) {
-  const term = q
-    .toLowerCase()
-    .trim()
-    .replace(/\/usd$/, "-usd")
-    .replace("/", ".");
+  const normalize = (text: string) => text.toLowerCase().replace(/[\s./-]/g, "");
+  const term = normalize(q);
   function rank([s, name, id]: Item) {
-    return [s, id, id.split("-USD")[0]].some((x) => x.toLowerCase() === term)
+    return [s, id, id.split("-USD")[0]].some((x) => normalize(x) === term)
       ? 0
-      : s.toLowerCase().startsWith(term)
+      : normalize(s).startsWith(term)
         ? 1
         : name.toLowerCase().startsWith(term)
           ? 2
@@ -53,12 +54,15 @@ export function findList(items: Item[], q: string, kind: string) {
   }
   const list = items.filter(
     ([s, n, id]) =>
-      (!term || (s + " " + id + " " + n).toLowerCase().includes(term)) &&
-      (kind === "Crypto" ? crypto(s) : kind === "Stocks" ? !crypto(s) : true),
+      (!term || [s, id, n].some(value => normalize(value).includes(term))) &&
+      (kind === "Crypto" ? crypto(s) : kind === "Stocks" ? !crypto(s) && !isForex(s)
+        : kind === "Forex" ? isForex(s) : true),
   );
   return term ? list.sort((a, b) => rank(a) - rank(b)) : list;
 }
 type Props = {
+  initialMarket?: string;
+  signals?: ReturnType<typeof useSignals>["log"];
   watch?: string[];
   toggle?: (s: string) => void;
   open?: (s: string) => void;
@@ -66,6 +70,8 @@ type Props = {
   teaser?: boolean;
 };
 export function Explorer({
+  initialMarket,
+  signals,
   watch = [],
   toggle,
   open,
@@ -74,7 +80,7 @@ export function Explorer({
 }: Props) {
   const list = useList(),
     [q, search] = useState(""),
-    [kind, filter] = useState(only ? "Watchlist" : "All"),
+    [kind, filter] = useState(only ? "Watchlist" : initialMarket || "All"),
     [page, move] = useState(0),
     [sort, order] = useState(0);
   const limit = teaser ? 5 : 10;
@@ -138,7 +144,7 @@ export function Explorer({
             "All",
             "Crypto",
             "Stocks",
-            ...(!teaser ? ["Watchlist", "Gainers", "Losers"] : []),
+            ...(!teaser ? ["Forex", "Watchlist", "Gainers", "Losers"] : []),
           ].map((t) => (
             <button
               aria-pressed={t === kind}
@@ -151,7 +157,6 @@ export function Explorer({
               {t}
             </button>
           ))}
-          {!teaser && <small>Forex · Coming soon</small>}
         </div>
       )}
       <div className="r3row r3thead">
@@ -175,7 +180,7 @@ export function Explorer({
           <div className="r3row" key={s}>
             <small>{results.findIndex((a) => a[0] === s) + 1}</small>
             <a
-              href={"/app/markets/" + (s.endsWith(".US") ? s : id)}
+              href={"/app/markets/" + marketSlug(s.endsWith(".US") ? s : id)}
               onClick={(e) => {
                 if (open && !e.ctrlKey && !e.metaKey) {
                   e.preventDefault();
@@ -187,7 +192,8 @@ export function Explorer({
               <Coin s={s} />
               <div>
                 <b>{id}</b>
-                <small>{n}</small>
+                <small>{quote?.reference ? "Daily reference" : n}</small>
+                {active && <LatestSignal log={signals} symbol={s} />}
               </div>
             </a>
             <div>
@@ -211,7 +217,9 @@ export function Explorer({
                 : "—"}
             </div>
             <div>
-              {history?.length ? (
+              {quote?.reference ? (
+                <small>Reference</small>
+              ) : history?.length ? (
                 <Spark
                   values={history.map((r) => r[4])}
                   positive={history.at(-1)![4] >= history[0][4]}
@@ -274,7 +282,8 @@ export function Explorer({
         <small>
           Price, volume and change use this page’s quotes. Movers are filtered
           within the page. Crypto uses 24 hours on Coinbase. Stocks use the
-          latest session.
+           latest session. Forex reference rates are daily observations and cannot
+           support live signals.
         </small>
       )}
     </section>
@@ -304,6 +313,8 @@ export function InstrumentView({
     rows = feed?.history[s]?.slice(-days),
     c = rows?.at(-1);
   const active = watch.includes(s);
+  const fx = isForex(s);
+  const reference = v?.reference ? feed?.references?.[s] : undefined;
   return (
     <div className="r3detail">
       <button className="row" onClick={back}>
@@ -323,7 +334,7 @@ export function InstrumentView({
                 <Coin s={s} />
                 <div>
                   {item[1]}
-                  <small>{item[2]} · USD</small>
+                  <small>{item[2]} · {fx ? "Forex" : "USD"}</small>
                 </div>
               </div>
               <button
@@ -353,7 +364,7 @@ export function InstrumentView({
             <small>
               <Fresh q={v} />
               {v
-                ? [v.provider, v.time, v.status].join(" · ")
+                ? [v.provider, "As of " + v.time, v.status].join(" · ")
                 : "Checking providers"}
             </small>
             <div className="r3filters">
@@ -366,7 +377,7 @@ export function InstrumentView({
                   {n} bars
                 </button>
               ))}
-              <button
+              {!v?.reference && <button
                 aria-label="Toggle candles"
                 onClick={() => draw(!candles)}
               >
@@ -375,13 +386,21 @@ export function InstrumentView({
                 ) : (
                   <CandlestickChart size={17} />
                 )}
-              </button>
+              </button>}
             </div>
-            {rows?.length && c ? (
+            {fx && (reference?.length || (!v?.reference && rows?.length)) ? (
+              <>
+                <ForexChart symbol={s} reference={reference} rows={feed?.history[s]} candles={candles} days={days} />
+                <small>
+                  {reference ? `Frankfurter · Blended daily reference · As of ${reference.at(-1)?.date}. No live signals.`
+                    : c && `Twelve Data · As of ${c[0]} · Daily high ${fxPrice(s, c[2])} · Low ${fxPrice(s, c[3])}`}
+                </small>
+              </>
+            ) : !fx && rows?.length && c ? (
               <>
                 <Chart rows={rows} candles={candles} volume />
                 <small>
-                  {crypto(s) ? "Coinbase" : "Stock Analysis"} · {c[0]} · Daily
+                  {crypto(s) ? "Coinbase" : "Stock Analysis"} · As of {c[0]} · Daily
                   high {cash(c[2])} · Low {cash(c[3])} · Volume{" "}
                   {c[5].toLocaleString("en-US")}
                 </small>
@@ -392,6 +411,7 @@ export function InstrumentView({
               </button>
             )}
           </div>
+          {fx && <ForexTools symbol={s} />}
           <Reader s={s} owner={owner} />
         </>
       )}

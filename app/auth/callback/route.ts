@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { revokePasskey, keyCookie } from "../../../lib/passkeys";
 import { client, safePath } from "../../../lib/account";
 import { redirect } from "next/navigation";
+import { recordEvent } from "../../../lib/settings/store";
 export async function GET(req: Request) {
   const p = new URL(req.url).searchParams,
     code = p.get("code"),
@@ -21,6 +22,7 @@ export async function GET(req: Request) {
   )
     redirect("/login?provider=supabase&expired=1" + suffix);
   const jar = await cookies();
+  await recordEvent(result.data.user.id, "login");
   if (jar.has(keyCookie)) {
     await revokePasskey(jar.get(keyCookie)?.value);
     jar.delete(keyCookie);

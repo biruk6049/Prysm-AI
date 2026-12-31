@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { access } from "./billing";
-import { sbOpt, supabase } from "./db";
+import { supabase } from "./db";
 
 export type Alert = {
   id: string;

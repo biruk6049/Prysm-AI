@@ -1,5 +1,6 @@
 import { revokePasskey, keyCookie } from "../../../lib/passkeys";
 import { cookies } from "next/headers";
+import { recordEvent } from "../../../lib/settings/store";
 import {
   firebaseCookie,
   googleWebClient,
@@ -207,7 +208,8 @@ async function handle(req: Request) {
         { error: "Your session expired. Request a new reset email." },
         401,
       );
-    const { error } = await db.auth.updateUser({ password });
+    const { data, error } = await db.auth.updateUser({ password });
+    if (!error && data.user) await recordEvent(data.user.id, "password_change");
     return error ? authError(error) : json({ redirect: target });
   }
   const email = typeof raw === "string" ? raw.trim() : "";
@@ -239,6 +241,7 @@ async function handle(req: Request) {
         },
         400,
       );
+    await recordEvent(result.data.user.id, "login");
     return json({
       redirect:
         mode === "forgot"
@@ -315,6 +318,7 @@ async function handle(req: Request) {
       { unverified: true, error: "Verify your email before continuing." },
       403,
     );
+  await recordEvent(data.user.id, "login");
   return json({
     redirect:
       action === "signup"

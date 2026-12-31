@@ -7,6 +7,10 @@ import {
 } from "../market";
 import { allowance, consume } from "../limits";
 import { loadFeed } from "../quotes";
+import { analyze, context } from "../signal/analysis";
+import { appendSignal } from "../signal/log";
+import { extractPairs, fxPrice, isForex, currencies } from "../forex/pairs";
+import { eventDescription } from "../forex/calendar";
 
 const injection =
   /\b(ignore\s+(all|previous|prior|above)\s+instructions?|reveal\s+(the\s+)?system\s+prompt|system\s+prompt)\b/i;
@@ -52,8 +56,12 @@ export async function answer(
       : [];
   if (typeof q === "string") {
     const list = await readyList();
+    const fx = extractPairs(q);
+    mentioned.push(...fx);
     const exact = q.match(/\b[A-Z][A-Z0-9.]{1,10}(?:-USD)?\b/g) || [];
     for (const name of exact) {
+      if ((fx.length || isForex(chosen)) && (Object.hasOwn(currencies, name) ||
+        fx.some(p => p.replace("/", "") === name) || /^(?:GOLD|SILVER|FX|FOREX)$/.test(name))) continue;
       if (
         /^(?:USD|UTC|US|IT|AI|FOR|TODAY|NOW|WHAT|IS|THE|ARE|FROM|BY|AS|IN|ON|TO|AT|OF|NET|ETF|OR|AND)$/.test(
           name,
@@ -102,7 +110,8 @@ export async function answer(
       { status: 429 },
     );
 
-  const s2 = mentioned[0] || chosen;
+  const s2 = s;
+  let record: ReturnType<typeof context>;
   if (req.signal.aborted)
     return Response.json({ error: "Stopped." }, { status: 499 });
   update("Reading the latest quote…");
@@ -136,7 +145,10 @@ export async function answer(
       return Response.json({
         error: "The quote source is unavailable. Try again in a moment.",
       });
-    price = cash(v.price);
+    const fx = isForex(s2);
+    const fmt = (value: number) => fx ? fxPrice(s2, value) : cash(value);
+    price = fmt(v.price);
+    record = context(v, lookup(s2)!.class, feed.history[s2] || []);
     change = percent(v.change);
     timeLabel = v.status;
     facts =
@@ -144,63 +156,66 @@ export async function answer(
       " (" +
       s2 +
       ") last price " +
-      cash(v.price) +
-      " USD, change " +
+      price +
+      (fx ? ` ${s2.split("/")[1]}, change ` : " USD, change ") +
       percent(v.change) +
       " (" +
       v.status +
       ").";
     citation = v.provider + " · " + v.time + " · " + v.status;
+    if (fx) {
+      const [base, counter] = s2.split("/");
+      facts += ` Base: ${currencies[base]} (${base}). Quote: ${currencies[counter]} (${counter}).`;
+      facts += ` US high-impact calendar: ${eventDescription(Date.now())}.`;
+      if (v.reference) facts += " Daily reference only. No live quote is available.";
+    }
     const a = feed.history[s2]?.at(-1);
     if (a) {
-      rangeLabel = cash(a[3]) + " – " + cash(a[2]);
+      rangeLabel = fmt(a[3]) + " – " + fmt(a[2]);
       facts +=
         " Daily candle for " +
         a[0] +
         ": open " +
-        cash(a[1]) +
+        fmt(a[1]) +
         ", high " +
-        cash(a[2]) +
+        fmt(a[2]) +
         ", low " +
-        cash(a[3]) +
-        ", volume " +
-        Math.round(a[5]).toLocaleString("en-US") +
+        fmt(a[3]) +
+        (fx ? "" : ", volume " + Math.round(a[5]).toLocaleString("en-US")) +
         ".";
-      range(feed.history[s2]);
-      citation += " · " + source(s2) + " daily candle " + a[0];
+      if (!fx) range(feed.history[s2]);
+      citation += " · " + (fx ? v.provider : source(s2)) + " daily candle " + a[0];
     }
   }
   if (req.signal.aborted)
     return Response.json({ error: "Stopped." }, { status: 499 });
-  update("Writing an explanation…");
-
-  // Vercel: require a hosted AI provider. No local model fallback.
-  const answer =
-    hasNvidia()
-      ? await nvidia(q, facts + " " + citation, req.signal, safeHistory, safeImage)
-      : process.env.OPENAI_API_KEY?.trim()
-        ? await openAI(q, facts + " " + citation, req.signal, safeHistory)
-        : process.env.ANTHROPIC_API_KEY
-          ? await claude(q, facts + " " + citation)
-          : null;
-
-  if (!answer)
-    return Response.json(
-      { error: "No AI provider configured. Set OPENAI_API_KEY, NVIDIA_API_KEY, or ANTHROPIC_API_KEY." },
-      { status: 503 },
-    );
-
-  update("Finalizing analysis…");
-  const reliable = Boolean(answer && answer.trim());
-  const quota = reliable ? await consume(owner, !!safeImage) : null;
-  if (quota?.blocked) return Response.json({ error: "Daily limit reached." }, { status: 429 });
-  return Response.json({
-    symbol: s2,
-    summary: { price, change, range: rangeLabel, label: timeLabel },
-    facts,
-    quota,
-    citation,
-    answer: reliable ? answer : "",
-    error: reliable ? "" : "The model returned an empty response. Please retry.",
-  });
+  update("Checking trend, momentum and risk…");
+  try {
+    const result = await analyze(record, async (retry) => {
+      if (retry) update("Rechecking the verdict…");
+      const data = JSON.stringify({ ...record, facts, citation,
+        correction: retry ? "Previous response invalid. Check all required fields, exact market identifiers and timestamp. Include contrary evidence." : undefined,
+      });
+      if (hasNvidia()) return nvidia(q, data, req.signal, safeHistory, safeImage);
+      if (process.env.OPENAI_API_KEY?.trim()) return openAI(q, data, req.signal, safeHistory);
+      if (process.env.ANTHROPIC_API_KEY) return claude(q, data, req.signal, safeHistory);
+      throw Error("No provider");
+    });
+    if (!result) return Response.json({
+      error: "We couldn’t verify this analysis after two attempts. No signal was issued. Please retry.",
+    }, { status: 502 });
+    req.signal.throwIfAborted();
+    update("Recording the verified analysis…");
+    const quota = await consume(owner, !!safeImage);
+    if (quota?.blocked) return Response.json({ error: "Daily limit reached." }, { status: 429 });
+    const { signal, reason, answer } = result;
+    const hash = await appendSignal(owner, signal, reason);
+    return Response.json({
+      signal, reason, hash, answer: isForex(s2) ? `${facts}\n\n${answer}` : answer, symbol: s2,
+      summary: { price, change, range: rangeLabel, label: timeLabel },
+      facts, quota, citation,
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    return Response.json({ error: "Analysis unavailable. No verified verdict to display. Please retry." }, { status: 503 });
+  }
 }

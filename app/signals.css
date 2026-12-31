@@ -1,0 +1,106 @@
+.verdict,
+.signalError,
+.panel.signalLog {
+  margin: 14px 0;
+  padding: clamp(14px, 2vw, 22px);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--bone);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.verdict,
+.panel.signalLog {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.verdict {
+  --verdict: var(--hold);
+  border-left: 3px solid var(--verdict);
+  backdrop-filter: blur(12px);
+}
+.verdict[data-action="BUY"] { --verdict: var(--buy); }
+.verdict[data-action="SELL"] { --verdict: var(--sell); }
+.verdict[data-action="WAIT"] { --verdict: var(--wait); }
+@media (prefers-reduced-motion: no-preference) {
+  .verdict { animation: verdictPulse .65s ease-out 1; }
+  @keyframes verdictPulse {
+    40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--verdict) 18%, transparent); }
+  }
+}
+.verdictRow,
+.verdictActions,
+.signalLog summary,
+.signalError,
+.verdict dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.verdictRow:first-child,
+.verdict dl > div {
+  justify-content: space-between;
+}
+.verdictRow:first-child b { text-transform: capitalize; }
+.verdict time,
+.verdict dt {
+  color: var(--steel);
+  font-size: 13px;
+}
+.verdict dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+.verdict dd {
+  margin: 0;
+  font: 500 13px/1.5 Mono, monospace;
+}
+.verdict p,
+.signalLog p,
+.signalError p { margin: 0; color: var(--bone); }
+.verdict summary,
+.signalLog summary { cursor: pointer; }
+.signalLog summary { border-top: 1px solid var(--line); padding: 12px 0; }
+.verdict ul { padding-left: 18px; }
+.verdictActions { align-items: end; }
+.verdict form { margin-top: 12px; }
+.verdictActions label { display: grid; gap: 6px; max-width: 100%; }
+.verdictActions button,
+.verdictActions select,
+.verdictActions input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  background: var(--base);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.verdictActions button:enabled:hover { border-color: var(--accent-text); }
+.verdictActions button:disabled { opacity: .55; cursor: not-allowed; }
+.verdict summary:focus-visible,
+.signalLog summary:focus-visible { outline: 2px solid var(--accent-text); }
+.signalError { border-left: 3px solid var(--wait); }
+.signalError > div { flex: 1; }
+.r3row:has(.signalBadge) { min-height: 88px; }
+.r3ticker .signalBadge { margin-top: 4px; }
+.fxWarning {
+  display: grid;
+  padding: 14px 18px;
+  gap: 8px;
+  border: 1px solid var(--wait);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--bone);
+}
+.fxWarning b, .fxWarning label { display: flex; align-items: center; gap: 8px; }
+.fxWarning p { color: var(--bone); }

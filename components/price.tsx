@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { cash } from "../lib/market";
+import { isForex, fxPrice } from "../lib/forex/pairs";
 import type { Quote } from "../lib/quotes";
 export function Fresh({ q }: { q?: Quote }) {
-  const age = q ? (Date.now() - q.checked) / 1000 : Infinity;
+  const age = q ? (Date.now() - (q.asOf ?? q.checked)) / 1000 : Infinity;
   const state = !q
     ? "Pending"
     : q.status === "Market closed"
@@ -35,7 +36,7 @@ export function Price({ q }: { q: Quote }) {
   }, [q.price]);
   return (
     <span key={q.price} className={"r3price " + (up ? "rise" : "fall")}>
-      {cash(q.price)}
+      {isForex(q.s) ? fxPrice(q.s, q.price) : cash(q.price)}
     </span>
   );
 }

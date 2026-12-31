@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { recordEvent } from "../../../../lib/settings/store";
 import {
   json,
   limited,
@@ -94,6 +95,7 @@ export async function POST(req: Request) {
   for (const c of jar.getAll())
     if (/^sb-.*-auth-token(\.\d+)?$/.test(c.name)) jar.delete(c.name);
   jar.set(keyCookie, result.session, { ...cookie, maxAge: sessionSeconds });
+  await recordEvent(result.memberId, "login");
   const target = safePath(body.next);
   return json({
     redirect: result.registered

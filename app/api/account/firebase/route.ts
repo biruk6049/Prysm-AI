@@ -1,5 +1,6 @@
 import { revokePasskey, keyCookie } from "../../../../lib/passkeys";
 import { cookies } from "next/headers";
+import { recordEvent } from "../../../../lib/settings/store";
 import { errors } from "jose";
 import {
   origin,
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
       sameSite: "lax",
       expires: new Date(member.expires * 1000),
     });
+    await recordEvent(member.id, "login");
     return json({ redirect: safePath(body.next) });
   } catch (error) {
     if (

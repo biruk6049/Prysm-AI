@@ -16,7 +16,7 @@ export async function GET() {
   if (!user) return signInRequired();
   const positions = await listPositions(user.id);
   const symbols = positions.map((p) => p.symbol);
-  let prices: Record<string, number> = {};
+  const prices: Record<string, number> = {};
   if (symbols.length) {
     const feed = await loadFeed(symbols);
     for (const [s, q] of Object.entries(feed.quotes)) {

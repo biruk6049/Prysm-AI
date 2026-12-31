@@ -23,7 +23,12 @@ import { cash, names, percent } from "../lib/market";
 import type { Quote } from "../lib/quotes";
 import { Coin } from "./coin";
 import { browserUsage } from "./browser-usage";
+import { SignalError, VerdictCard } from "./signal/verdict-card";
+import type { Verdict } from "../lib/signal/schema";
+import { isForex, fxPrice } from "../lib/forex/pairs";
 type Message = {
+  verdict?: Verdict;
+  failed?: boolean;
   summary?: { price: string; change: string; range: string; label: string };
   q: string;
   a: string;
@@ -34,6 +39,8 @@ type Message = {
   day?: string;
 };
 type Analysis = {
+  verdict?: Verdict;
+  failed?: boolean;
   id: string;
   owner: string;
   src: string;
@@ -174,8 +181,12 @@ export function Reader({
   }, [zoom]);
   useEffect(() => {
     const el = area.current;
-    if (el && (messages.length || results.length || step >= 0))
-      el.scrollTop = el.scrollHeight;
+    if (!el || !(messages.length || results.length || step >= 0)) return;
+    const latest = el.querySelectorAll("article");
+    const last = latest.item(latest.length - 1);
+    if (last && (messages.at(-1)?.verdict || results.at(-1)?.verdict))
+      el.scrollTop += last.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    else el.scrollTop = el.scrollHeight;
   }, [messages, results, step]);
   async function add(incoming: File[]) {
     if (busy) return;
@@ -267,7 +278,7 @@ export function Reader({
                 history: historyPayload,
               }),
             });
-            let finalData: {
+            let finalData: Partial<Verdict> & {
               answer?: string;
               error?: string;
               citation?: string;
@@ -299,8 +310,12 @@ export function Reader({
                   .filter(Boolean)
                   .join("\n\n")
               : "Could not analyze this image right now.";
+            const verdict = finalData?.signal && finalData.hash
+              ? { signal: finalData.signal, hash: finalData.hash, reason: finalData.reason }
+              : undefined;
+            if (verdict) window.dispatchEvent(new Event("prysm:signals"));
             setResults((prev) =>
-              prev.map((x) => (x.id === a.id ? { ...x, comment } : x)),
+              prev.map((x) => (x.id === a.id ? { ...x, comment, verdict, failed: !verdict } : x)),
             );
           }
         }
@@ -353,6 +368,8 @@ export function Reader({
             if (v) {
               if (v.answer && v.quota === null) browserUsage(owner, "text");
               if (v.symbol) select(v.symbol);
+              const verdict = v.signal && v.hash ? { signal: v.signal, hash: v.hash, reason: v.reason } : undefined;
+              if (verdict) window.dispatchEvent(new Event("prysm:signals"));
               const next = [
                 ...messages,
                 {
@@ -361,6 +378,8 @@ export function Reader({
                   summary: v.summary,
                   a: v.answer || v.error,
                   ai: !!v.answer,
+                  verdict,
+                  failed: !verdict,
                   citation: v.citation,
                   facts: v.facts,
                 },
@@ -390,11 +409,13 @@ export function Reader({
       n = Number(a.label.replace(/[^.0-9]/g, "")),
       delta = v && n > 0 ? 100 * (v.price / n - 1) : 0;
     const line = v
-      ? cash(v.price) + " · " + v.provider + " · " + v.time + " · " + v.status
+      ? (isForex(a.s) ? fxPrice(a.s, v.price) : cash(v.price)) + " · " + v.provider + " · " + v.time + " · " + v.status
       : "Market data unavailable";
     const has = library.some((x) => x.id === a.id);
     return (
       <article className="r3analysis" key={a.id}>
+        {a.verdict ? <VerdictCard verdict={a.verdict} explanation={a.comment || ""} />
+          : a.failed && <SignalError message={a.comment || "Try again."} />}
         <button
           className="r3shot"
           aria-label="Enlarge chart"
@@ -460,7 +481,7 @@ export function Reader({
             screenshot.
           </p>
         )}
-        <b>From live data</b>
+        <b>{v?.reference ? "Daily reference" : "Market data"}</b>
         <small className="r3source">
           {a.s} · {line}
         </small>
@@ -471,7 +492,7 @@ export function Reader({
               "The image may be older or show a different price scale."}
           </p>
         )}
-        {a.comment && (
+        {a.comment && !a.verdict && !a.failed && (
           <p style={{ whiteSpace: "pre-line", lineHeight: 1.6 }}>{a.comment}</p>
         )}
         <div className="r3tools">
@@ -583,7 +604,7 @@ export function Reader({
                 <h2>Explore {names[follow] || follow} with Prysm</h2>
                 <p>
                   Ask about the latest quote, or upload a chart for {follow} to
-                  compare it with live data.
+                  compare it with available market data.
                 </p>
               </div>
             )}
@@ -603,7 +624,9 @@ export function Reader({
                     <LoaderCircle size={15} className="thinking" />
                   )}
                 </div>
-                <p style={{ whiteSpace: "pre-line", lineHeight: 1.6 }}>{m.a}</p>
+                {m.verdict ? <VerdictCard verdict={m.verdict} explanation={m.a} />
+                  : m.failed ? <SignalError message={m.a} />
+                  : <p style={{ whiteSpace: "pre-line", lineHeight: 1.6 }}>{m.ai && "Archived analysis · "}{m.a}</p>}
                 {m.summary && (
                   <div className="checkedQuote">
                     <div>

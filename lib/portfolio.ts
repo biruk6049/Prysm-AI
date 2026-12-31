@@ -92,8 +92,8 @@ export async function removePosition(owner: string, id: string): Promise<boolean
 }
 
 export function portfolioValue(
-  owner: string,
-  prices: Record<string, number>,
+  _owner: string,
+  _prices: Record<string, number>,
 ): {
   positions: Array<Position & {
     currentPrice: number;

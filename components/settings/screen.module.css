@@ -1,0 +1,116 @@
+.page {
+  margin: 0 auto;
+  max-width: 1140px;
+  padding: 24px clamp(16px, 4vw, 56px) 64px;
+}
+.top, .field, .index a, .search, .card a, .profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.top {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.top [role="status"], .card a, .card button { color: var(--accent-text); }
+.top button { text-decoration: underline; }
+.page h1 { margin: 32px 0 24px; }
+.columns {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: clamp(20px, 4vw, 60px);
+  align-items: start;
+}
+.index { min-width: 0; }
+.index nav { margin-top: 14px; }
+.index a {
+  padding: 0 12px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+.index a svg:last-child { margin-left: auto; visibility: hidden; }
+.index a[aria-current] svg:last-child { visibility: visible; }
+.index a:hover { background: var(--wash); }
+.index a[aria-current] { color: var(--accent-text); background: var(--buy-soft); }
+.search, .page select, .card input:not([type="checkbox"]) {
+  min-width: 0;
+  background: var(--base);
+  border: 1px solid color-mix(in srgb, var(--steel) 65%, transparent);
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-height: 44px;
+  max-width: 100%;
+}
+.search input { background: none; min-width: 0; border: none; flex: 1; }
+.mobile { display: none; width: 100%; }
+.card {
+  padding: clamp(18px, 3vw, 32px);
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--float) 78%, transparent);
+  backdrop-filter: blur(18px);
+  overflow-wrap: anywhere;
+}
+.card h2 { margin-bottom: 18px; }
+.card fieldset {
+  display: grid;
+  gap: 18px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.card small { display: block; margin-top: 6px; line-height: 1.55; }
+.profile b {
+  display: grid;
+  place-items: center;
+  flex: none;
+  font: 600 23px Sora, sans-serif;
+  height: 52px;
+  width: 52px;
+  border-radius: 50%;
+  color: var(--accent-text);
+  background: var(--buy-soft);
+}
+.field {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  flex-wrap: wrap;
+}
+.field span { flex: 1 1 140px; font-weight: 550; }
+.field select, .field input:not([type="checkbox"]) { width: min(100%, 235px); }
+.field input[type="checkbox"] {
+  appearance: none;
+  margin: 0;
+  cursor: pointer;
+  width: 46px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--hold);
+}
+.field input[type="checkbox"]::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  background: var(--base);
+  border-radius: 50%;
+}
+.field input:checked { background: var(--buy); }
+.field input:checked::before { transform: translateX(20px); }
+.card button, .card a { justify-self: start; min-height: 44px; text-align: left; }
+.card button.danger { color: var(--sell); border: 1px solid currentColor; border-radius: 10px; padding: 8px 14px; }
+.card button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 760px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .index nav { display: none; }
+  .mobile { display: block; margin-top: 12px; }
+  .page h1 { margin: 20px 0; }
+  .field select, .field input:not([type="checkbox"]) { width: 100%; }
+  .page input, .page select { font-size: 16px; }
+}

@@ -33,7 +33,8 @@ export function useFeed(symbols = "", compact = false) {
         if (!Object.keys(f.quotes).length) fail();
         else {
           setFeed((prev) => ({
-            ...f,
+              ...f,
+              references: { ...prev?.references, ...f.references },
             history: { ...prev?.history, ...f.history },
           }));
           setError(false);

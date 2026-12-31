@@ -28,7 +28,12 @@ request().reply(200, async ({ body }) => {
   const data = JSON.parse(body);
   assert.equal(data.store, false);
   assert.equal(data.model, "fixture-model");
-  assert.deepEqual(JSON.parse(data.input), {
+  assert.equal(data.text.format.type, "json_schema");
+  assert.equal(data.text.format.strict, true);
+  assert.deepEqual(data.text.format.schema.required, ["signal", "explanation"]);
+  assert.equal(data.input.length, 1);
+  assert.equal(data.input[0].role, "user");
+  assert.deepEqual(JSON.parse(data.input[0].content), {
     record: "Close $20",
     question: "Closing price?",
   });
@@ -48,7 +53,7 @@ assert.equal(await openAI("Closing price?", "Close $20"), "The close was $20.");
 request().reply(429, { error: { message: "do not repeat this" } });
 await assert.rejects(
   openAI("Price?", "Close $20"),
-  /OpenAI request failed \(429\)$/,
+  /^Error: OpenAI rate limit reached\. Please retry in a moment\.$/,
 );
 request().reply(200, { status: "incomplete", output: [] });
 await assert.rejects(openAI("Price?", "Close $20"), /Incomplete/);

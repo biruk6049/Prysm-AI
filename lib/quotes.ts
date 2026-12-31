@@ -2,6 +2,9 @@ import { hub } from "./hub";
 import { lookup, readyList } from "./directory";
 import { fetch, EnvHttpProxyAgent } from "undici";
 import { assets, crypto, Row } from "./market";
+import { nasdaqTime } from "./signal/hours";
+import { forex, referenceRates } from "./forex/provider";
+import { isForex, type ReferencePoint } from "./forex/pairs";
 const dispatcher = new EnvHttpProxyAgent();
 
 async function get(url: string) {
@@ -23,8 +26,11 @@ export type Quote = {
   provider: string;
   status: string;
   checked: number;
+  asOf?: number;
+  reference?: boolean;
 };
 export type Feed = {
+  references?: Record<string, ReferencePoint[]>;
   errors?: Record<string, number>;
   quotes: Record<string, Quote>;
   history: Record<string, Row[]>;
@@ -46,6 +52,7 @@ async function primaryQuote(s: string): Promise<Quote> {
       provider: "Coinbase",
       status: checked - Date.parse(r.time) > 60000 ? "24h · delayed" : "24h",
       checked: Date.parse(r.time),
+      asOf: Date.parse(r.time),
     };
   }
   const { data } = await get(
@@ -60,6 +67,7 @@ async function primaryQuote(s: string): Promise<Quote> {
     volume: parseFloat(String(d.volume).replace(/,/g, "")),
     change,
     time: d.lastTradeTimestamp,
+    asOf: nasdaqTime(d.lastTradeTimestamp) ?? undefined,
     provider: "Nasdaq",
     status: data.isHeld ? "Halted" : /closed/i.test(data.marketStatus) ? "Market closed" : !d.isRealTime ? "Delayed" : data.marketStatus,
     checked,
@@ -79,6 +87,7 @@ async function quote(s: string): Promise<Quote> {
       return {
         s, price: v[4], time: String(v[0]), volume: v[5],
         provider: "Stock Analysis", status: "Daily candle · delayed",
+        asOf: Date.parse(String(v[0])),
         change: (v[4] / prev[4] - 1) * 100, checked: Date.now(),
       };
     }
@@ -142,7 +151,19 @@ export async function loadFeed(
   await Promise.allSettled(
     symbols
       .filter((s) => lookup(s)?.symbol === s)
-      .flatMap((s) => {
+      .flatMap<Promise<unknown>>((s) => {
+        if (isForex(s)) {
+          return [forex.getQuote(s).then(async q => {
+            feed.quotes[s] = q;
+            if (!withHistory) return;
+            if (q.reference) {
+              const series = await referenceRates();
+              (feed.references ??= {})[s] = series[s];
+            } else {
+              feed.history[s] = await forex.getCandles(s, "1d", 240);
+            }
+          })];
+        }
         const price =
           cached("q:" + s, crypto(s) ? 15000 : 30000, () => quote(s));
         return [

@@ -32,6 +32,12 @@ export default function Page() {
       </p>
       <h2>Check the source</h2>
       <p>
+        Forex charts use <a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a>,
+        Copyright © 2025 TradingView, Inc. Daily reference rates are calculated from
+        <a href="https://frankfurter.dev/"> Frankfurter</a> blended rates. These are
+        informational daily values. Prysm requires a separate licensed quote for live verdicts.
+      </p>
+      <p>
         The dashboard uses the latest provider quote. Check its timestamp and
         market status before comparing it with the ledger, which uses completed
         daily candles. A closed exchange shows the last available price. Saved

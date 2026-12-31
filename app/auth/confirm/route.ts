@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { revokePasskey, keyCookie } from "../../../lib/passkeys";
 import { client, safePath } from "../../../lib/account";
 import { redirect } from "next/navigation";
+import { recordEvent } from "../../../lib/settings/store";
 export async function GET(req: Request) {
   const p = new URL(req.url).searchParams,
     token_hash = p.get("token_hash"),
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
   )
     redirect(expired);
   const jar = await cookies();
+  await recordEvent(result.data.user.id, "login");
   if (jar.has(keyCookie)) {
     await revokePasskey(jar.get(keyCookie)?.value);
     jar.delete(keyCookie);

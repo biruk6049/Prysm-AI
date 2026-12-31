@@ -4,7 +4,9 @@ import { useFeed } from "../../components/feed";
 import { useRecords } from "../../components/snapshot";
 import { cash, date, assets } from "../../lib/market";
 import { useState } from "react";
+import { SignalLog, useSignals } from "../../components/signal/log";
 export default function Page() {
+  const signals = useSignals();
   const { feed } = useFeed(),
     { archive, error } = useRecords(!!feed),
     [s, set] = useState("");
@@ -12,6 +14,8 @@ export default function Page() {
     archive?.rows.filter((v) => !s || JSON.parse(v.body).s === s) || [];
   return (
     <Public title="Data scorecard">
+      <SignalLog {...signals} />
+      <h2>Market snapshots</h2>
       <p>
         Each hour that Prysm is in use, the first available snapshot for each
         viewed asset is locked. This archive measures data coverage. It contains

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cash, date, names, percent } from "./market";
+import { cash, names, percent } from "./market";
 
 /**
  * Build the canonical content string for a market snapshot report.

@@ -25,6 +25,38 @@ const spec = {
     { name: "System", description: "Health, records, status" },
   ],
   paths: {
+    "/api/settings": {
+      get: {
+        tags: ["Workspace"],
+        summary: "Read your preferences and current revision",
+        responses: { "200": { description: "Preferences and revision" }, "401": { description: "Sign-in required" } },
+      },
+      patch: {
+        tags: ["Workspace"],
+        summary: "Save your complete preferences using the revision from GET",
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { type: "object", additionalProperties: false,
+            required: ["preferences", "revision"], properties: {
+              preferences: { type: "object" }, revision: { type: "integer", minimum: 0 },
+            },
+          } } },
+        },
+        responses: {
+          "200": { description: "New revision" },
+          "400": { description: "Invalid preferences" },
+          "401": { description: "Sign-in required" },
+          "409": { description: "Revision conflict; reload before editing again" },
+        },
+      },
+    },
+    "/api/forex": {
+      get: {
+        tags: ["Market"],
+        summary: "Daily and weekly currency strength from blended daily reference rates",
+        responses: { "200": { description: "Rankings and dates" }, "401": { description: "Sign-in required" } },
+      },
+    },
     "/api/health": {
       get: {
         tags: ["System"],
@@ -107,7 +139,7 @@ const spec = {
           },
         },
         responses: {
-          "200": { description: "Server-sent event stream of analysis" },
+          "200": { description: "Progress events followed by a final validated signal, SHA-256 hash, explanation and source figures, or a safe error." },
           "401": { description: "Sign in required" },
           "429": { description: "Daily limit reached or analyst busy" },
         },
@@ -132,7 +164,29 @@ const spec = {
             },
           },
         },
-        responses: { "200": { description: "AI answer with source figures" } },
+        responses: {
+          "200": { description: "Validated signal, SHA-256 hash, explanation and source figures" },
+          "502": { description: "Signal validation failed twice" },
+        },
+      },
+    },
+    "/api/signals": {
+      get: {
+        tags: ["AI"],
+        summary: "Read the signed-in member's latest signals and paper trades",
+        responses: { "200": { description: "Private records, newest first" } },
+      },
+      post: {
+        tags: ["AI"],
+        summary: "Record a simulated trade against a verified signal",
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: {
+            type: "object", required: ["hash", "units"],
+            properties: { hash: { type: "string" }, units: { type: "number" } },
+          } } },
+        },
+        responses: { "200": { description: "Simulated entry price and units" } },
       },
     },
     "/api/workspace": {

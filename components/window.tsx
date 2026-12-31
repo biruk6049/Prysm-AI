@@ -14,7 +14,7 @@ import {
 import { Chart } from "./chart";
 import { Coin } from "./coin";
 import { useFeed } from "./feed";
-import { cash, percent, names, crypto, date } from "../lib/market";
+import { cash, percent, names, crypto, date, source } from "../lib/market";
 import { Price, Fresh } from "./price";
 const symbols = ["BTC", "ETH", "SOL", "NVDA", "AAPL", "TSLA", "MSFT", "XRP"];
 export function WindowFrame({
@@ -148,7 +148,10 @@ export function WindowFrame({
               </small>
             </div>
             {rows?.length ? (
-              <Chart rows={rows} candles={candles} volume brand />
+              <>
+                <Chart rows={rows} candles={candles} volume brand />
+                <small>{source(s)} · As of {rows.at(-1)![0]}</small>
+              </>
             ) : (
               <div className="r3loading">
                 {error || feed ? "Chart unavailable" : "Loading chart…"}

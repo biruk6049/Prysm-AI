@@ -4,6 +4,7 @@ import "./round3.css";
 import "./round4.css";
 import "./members.css";
 import "./subscriptions.css";
+import "./signals.css";
 export const metadata = {
   title: "Prysm — Market workspace",
   description:

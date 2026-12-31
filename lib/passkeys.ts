@@ -140,7 +140,7 @@ export async function finishPasskey(
     expires: Math.floor(Date.now() / 1000) + sessionSeconds,
   });
   if (error) return null;
-  return { session, registered: !!row.owner };
+  return { session, registered: !!row.owner, memberId: `passkey:${owner}` };
 }
 
 export async function passkeyMember(value: string, origin: string) {

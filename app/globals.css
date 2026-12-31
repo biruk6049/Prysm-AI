@@ -33,8 +33,83 @@
   --pad: clamp(24px, 3vw, 54px);
   --gap: 20px;
 }
+:root,
+[data-theme="dark"] {
+  --buy: #C6F432;
+  --buy-ink: #0B0F14;
+  --buy-soft: rgba(198,244,50,.14);
+  --sell: #FF5A5F;
+  --sell-ink: #0B0F14;
+  --sell-soft: rgba(255,90,95,.14);
+  --hold: #8A94A3;
+  --hold-soft: rgba(138,148,163,.14);
+  --wait: #F5B83D;
+}
+.light,
+[data-theme="light"] {
+  --buy: #3F7A00;
+  --buy-ink: #FFFFFF;
+  --buy-soft: rgba(63,122,0,.10);
+  --sell: #D92D34;
+  --sell-ink: #FFFFFF;
+  --sell-soft: rgba(217,45,52,.10);
+  --hold: #5B6572;
+  --wait: #9A6200;
+}
+.signalBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 999px;
+  font: 700 24px/1 Sora, Inter, sans-serif;
+  letter-spacing: .025em;
+  height: 56px;
+  padding: 0 24px;
+  gap: 8px;
+  white-space: nowrap;
+}
+.signalBadge[data-size="sm"] {
+  font-size: 12px;
+  height: 28px;
+  padding: 0 12px;
+  gap: 6px;
+}
+.signalBadge[data-size="xl"] {
+  font-size: 48px;
+  height: 80px;
+  padding: 0 36px;
+  gap: 12px;
+}
+.signalBadge[data-action="BUY"] {
+  background: var(--buy);
+  color: var(--buy-ink);
+  box-shadow: 0 0 48px var(--buy-soft);
+}
+.signalBadge[data-action="SELL"] {
+  background: var(--sell);
+  color: var(--sell-ink);
+  box-shadow: 0 0 48px var(--sell-soft);
+}
+.signalBadge[data-action="HOLD"] {
+  background: var(--hold-soft);
+  border: 1px solid var(--hold);
+  color: var(--hold);
+}
+.signalBadge[data-action="WAIT"] {
+  border: 1px solid var(--wait);
+  color: var(--wait);
+}
 * {
   box-sizing: border-box;
+}
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
 body {
   background: var(--base);

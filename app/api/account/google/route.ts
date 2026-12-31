@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { recordEvent } from "../../../../lib/settings/store";
 import {
   origin,
   json,
@@ -70,5 +71,6 @@ export async function POST(req: Request) {
     ...flags,
     expires: new Date(user.expires * 1000),
   });
+  await recordEvent(user.id, "login");
   return json({ redirect: safePath(body.next) });
 }

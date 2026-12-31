@@ -19,12 +19,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - working-directory: Prysm
-        run: npm ci
-      - working-directory: Prysm
-        run: npm run lint
-      - working-directory: Prysm
-        run: npm run typecheck
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
 
   build:
     needs: lint-and-typecheck
@@ -35,10 +32,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - working-directory: Prysm
-        run: npm ci
-      - working-directory: Prysm
-        run: npm run build
+      - run: npm ci
+      - run: npm run build
 
   test:
     needs: lint-and-typecheck
@@ -49,13 +44,5 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - working-directory: Prysm
-        run: npm ci
-      - working-directory: Prysm
-        run: node tests/openai.mjs
-      - working-directory: Prysm
-        run: node tests/google.mjs
-      - working-directory: Prysm
-        run: node tests/firebase.mjs
-      - working-directory: Prysm
-        run: node tests/memberships.mjs
+      - run: npm ci
+      - run: npm test

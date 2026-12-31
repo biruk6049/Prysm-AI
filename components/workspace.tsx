@@ -10,6 +10,7 @@ import {
   Bookmark,
   NotebookPen,
   Settings,
+  Palette,
   CircleHelp,
   Search,
   PanelLeft,
@@ -47,9 +48,16 @@ import {
 import { Theme } from "./theme";
 import { useFeed } from "./feed";
 import type { User } from "@supabase/supabase-js";
+import type { Alert } from "../lib/alerts";
 import { Prism, useRecords } from "./snapshot";
 import { Explorer, InstrumentView, findList, useList } from "./explorer";
 import { Reader } from "./reader";
+import { LatestSignal, SignalLog, useSignals } from "./signal/log";
+import { OnboardingFlow } from "./onboarding/flow";
+import { isForex, fxPrice, marketSlug, pairFromSlug } from "../lib/forex/pairs";
+import { ForexRiskProfile } from "./forex/risk";
+import type { Preferences } from "../lib/settings/schema";
+import { applyPreferences } from "./settings/preferences";
 import { browserUsage } from "./browser-usage";
 
 import { Chart, Spark } from "./chart";
@@ -166,6 +174,8 @@ type Message = {
   day?: string;
 };
 const defaults = {
+  forexRiskAcknowledged: false,
+  onboardingStep: 0,
   compact: false,
   thread: [] as Message[],
   watch: assets.slice(0, 6),
@@ -182,13 +192,16 @@ const blank = { id: 0, title: "", text: "", s: "BTC", day: "" };
 export default function Workspace({
   plan,
   user,
+  preferences,
   browserOnly = false,
 }: {
   plan: string;
+  preferences?: Preferences;
   user: Pick<User, "id" | "email" | "user_metadata">;
   browserOnly?: boolean;
 }) {
   const localKey = `prysm:workspace:${user.id}`;
+  const signalHistory = useSignals();
   const [usage, showUsage] = useState<{ count: number; max: number }>();
 
   const [sync, status] = useState("Connecting…");
@@ -206,7 +219,11 @@ export default function Workspace({
   });
   const [p, setP] = useState(pStart),
     [ready, setReady] = useState(false);
-  const { watch, saved, notes, s, volume, name, period } = p;
+  const { watch, saved, notes, s, volume, period, onboardingStep } = p;
+  const name = preferences?.displayName || p.name;
+  useEffect(() => {
+    if (preferences) applyPreferences(preferences);
+  }, [preferences]);
   function update(v: Partial<typeof p>) {
     setP((prev) => ({ ...prev, ...v }));
   }
@@ -217,7 +234,7 @@ export default function Workspace({
   const today = new Date().toISOString().slice(0, 10);
   const [collapsed, collapse] = useState(false),
     [drawer, menu] = useState(false),
-    [candles, candle] = useState(false);
+    [candles, candle] = useState(preferences?.chart === "candles");
   const [entry, read] = useState<Entry | null>(null),
     [draft, write] = useState(blank);
   const [detail, showDetail] = useState(""),
@@ -240,6 +257,34 @@ export default function Workspace({
     page === 3,
   );
   const { archive } = useRecords(!!feed);
+  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [alertError, setAlertError] = useState("");
+  const [quietState, setQuietState] = useState(false);
+  useEffect(() => {
+    let loadPending = false;
+    async function loadAlerts() {
+      if (loadPending) return;
+      loadPending = true;
+      try {
+        const res = await fetch("/api/alerts/check", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          setAlerts(data.triggered || []);
+          setAlertError("");
+          setQuietState(Boolean(data.quiet));
+        } else if (res.status === 401) {
+          setAlertError("Sign in to see alerts.");
+        } else {
+          setAlertError("Alerts unavailable.");
+        }
+      } catch {
+        setAlertError("Alerts unavailable.");
+      }
+    }
+    void loadAlerts();
+    const timer = setInterval(loadAlerts, 60000);
+    return () => { loaded = true; clearInterval(timer); };
+  }, []);
   function openMarket(symbol: string) {
     go(1);
     showDetail(symbol);
@@ -247,7 +292,7 @@ export default function Workspace({
     history.replaceState(
       {},
       "",
-      "/app" + "/markets/" + (symbol.endsWith(".US") ? symbol : name),
+      "/app/markets/" + marketSlug(symbol.endsWith(".US") ? symbol : name),
     );
   }
   const [toast, notify] = useState(""),
@@ -265,6 +310,10 @@ export default function Workspace({
     show(m);
   }
   function go(i: number) {
+    if (i === 7 && !browserOnly && !sync.startsWith("Sync failed")) {
+      void pending.current.then(() => location.assign("/settings"));
+      return;
+    }
     close();
     menu(false);
     setPage(i);
@@ -278,8 +327,12 @@ export default function Workspace({
     const route = () => {
       filter("All");
       const part = location.pathname.split("/")[2] || "";
+      if (part === "settings" && !browserOnly) {
+        location.replace("/settings");
+        return;
+      }
       showDetail(
-        part === "markets" ? location.pathname.split("/")[3] || "" : "",
+        part === "markets" ? pairFromSlug(location.pathname.split("/")[3] || "") : "",
       );
       setPage(Math.max(0, routes.indexOf(part)));
       close();
@@ -329,6 +382,11 @@ export default function Workspace({
         status("Workspace synced");
 
         const value = { ...pStart, ...state };
+        if (preferences) {
+          value.volume = preferences.volume;
+          value.compact = preferences.compact;
+          if (!preferences.saveHistory) value.thread = [];
+        }
         if (
           !assets.includes(value.s) ||
           !Array.isArray(value.watch) ||
@@ -337,6 +395,7 @@ export default function Workspace({
           !value.name?.trim()
         )
           throw Error();
+        if (value.onboardingStep == null) value.onboardingStep = 1;
         lastSaved.current = JSON.stringify(value);
         if (symbol && assets.includes(symbol)) value.s = symbol;
         setP(value);
@@ -516,12 +575,27 @@ export default function Workspace({
   }
   const latest = archive?.rows.find((v) => JSON.parse(v.body).s === s);
   function line(v: string, mini = false) {
+    if (isForex(v)) {
+      const rate = feed?.quotes[v];
+      return (
+        <div className="marketrow mini" key={v}>
+          <button className="ticker" onClick={() => openMarket(v)}>
+            <b>{v}</b>
+            <LatestSignal log={signalHistory.log} symbol={v} />
+            <span className="numbers" style={{ gridColumn: 3 }}>
+              {rate ? fxPrice(v, rate.price) : "—"}
+              <small>{rate?.reference ? "Reference" : rate?.status}</small>
+            </span>
+          </button>
+        </div>
+      );
+    }
     if (!assets.includes(v))
       return (
         <div className="marketrow mini" key={v}>
           <button className="ticker" onClick={() => openMarket(v)}>
             <Coin s={v} />
-            {v}
+            {v} <LatestSignal log={signalHistory.log} symbol={v} />
           </button>
           <span>{feed?.quotes[v] ? cash(feed.quotes[v].price) : "—"}</span>
           <span>{feed?.quotes[v] ? percent(feed.quotes[v].change) : "—"}</span>
@@ -552,7 +626,9 @@ export default function Workspace({
               {crypto(v) ? "Crypto" : "US stock"}
             </small>
           )}
-          {chart.length ? (
+          {mini && signalHistory.log?.rows.some(r => r.signal.symbol === v) ? (
+            <LatestSignal log={signalHistory.log} symbol={v} />
+          ) : chart.length ? (
             <Spark
               values={chart.map((r) => r[4])}
               positive={(current?.change ?? 0) >= 0}
@@ -702,7 +778,7 @@ export default function Workspace({
           <span>
             {
               <>
-                {ticker.provider} · {ticker.time} · {ticker.status}
+                {ticker.provider} · As of {ticker.time} · {ticker.status}
                 <br />
                 {intra ? "6h chart" : "Daily chart"} · {source(s)} through{" "}
                 {date(rows.at(-1)![0])}
@@ -762,6 +838,10 @@ export default function Workspace({
         .catch(() => {});
   }, [page, user.id]);
   return (
+    <ForexRiskProfile.Provider value={{
+      accepted: !!p.forexRiskAcknowledged,
+      acknowledge: ready ? () => update({ forexRiskAcknowledged: true }) : undefined,
+    }}>
     <div
       className={
         "shell " +
@@ -854,7 +934,7 @@ export default function Workspace({
               <BadgeCheck size={16} />
               {plan}
             </a>
-            <Theme />
+            {preferences ? <a href="/settings#appearance" className="icon" aria-label="Appearance"><Palette /></a> : <Theme />}
             {page === 0 && (
               <button
                 className="quoteRefresh row"
@@ -949,12 +1029,15 @@ export default function Workspace({
             ) : (
               <Explorer
                 key={page}
+                initialMarket={preferences?.defaultMarket}
                 only={page === 2}
+                signals={signalHistory.log}
                 watch={watch}
                 toggle={(v) => toggle("watch", v)}
                 open={openMarket}
               />
             ))}
+          {page === 3 && <SignalLog {...signalHistory} />}
           {page === 3 && (
             <div className="row between toolbar">
               <div className="field row">
@@ -1060,7 +1143,7 @@ export default function Workspace({
               s={s}
               period={period}
               initial={p.thread}
-              saveThread={(thread) => update({ thread })}
+              saveThread={preferences?.saveHistory === false ? undefined : (thread) => update({ thread })}
               saveNote={(v) =>
                 edit({
                   id: 0,
@@ -1215,7 +1298,7 @@ export default function Workspace({
           </div>
           {expanded && (
             <div className="r3filters">
-              {["All", "Crypto", "Stocks"].map((k) => (
+              {["All", "Crypto", "Stocks", "Forex"].map((k) => (
                 <button
                   key={k}
                   aria-pressed={kind === k}
@@ -1287,16 +1370,52 @@ export default function Workspace({
       {modal === "alerts" && (
         <Modal name="Notifications" close={close}>
           <div className="options">
-            <button onClick={() => go(3)}>
-              <BookOpen />
-              Latest ledger entries
-              <ArrowRight />
-            </button>
-            <button onClick={() => go(8)}>
-              <CircleHelp />
-              How market updates work
-              <ArrowRight />
-            </button>
+            {alertError ? (
+              <p className="errorText">{alertError}</p>
+            ) : (
+              <>
+                {alerts.length ? (
+                  <>
+                    <h2>Notifications</h2>
+                    <div className="cards">
+                      {alerts.map((a) => (
+                        <div key={a.id} className="panel">
+                          <div className="row between">
+                            <span>{a.symbol}</span>
+                            <span>
+                              {a.condition === "above"
+                                ? `Above ${cash(a.targetPrice)}`
+                                : `Below ${cash(a.targetPrice)}`}
+                            </span>
+                          </div>
+                          <p className="ledgerCaption">
+                            {a.triggered ? "Triggered" : "Waiting"}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="ledgerCaption">
+                      Checked every minute. {quietState ? "Quiet hours — alerts paused." : ""}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2>Notifications</h2>
+                    <p>No active alerts. Create one from a verdict card.</p>
+                  </>
+                )}
+                <button onClick={() => go(3)}>
+                  <BookOpen />
+                  Latest ledger entries
+                  <ArrowRight />
+                </button>
+                <button onClick={() => go(8)}>
+                  <CircleHelp />
+                  How market updates work
+                  <ArrowRight />
+                </button>
+              </>
+            )}
           </div>
         </Modal>
       )}
@@ -1344,6 +1463,18 @@ export default function Workspace({
           >
             Confirm reset
           </button>
+        </Modal>
+      )}
+      {onboardingStep > 0 && onboardingStep <= 4 && (
+        <Modal name="Getting started" close={() => {}}>
+          <OnboardingFlow
+            step={onboardingStep}
+            complete={() => {
+              const next = onboardingStep + 1;
+              update({ onboardingStep: next > 4 ? 0 : next });
+              if (next > 4) close();
+            }}
+          />
         </Modal>
       )}
       {entry && (
@@ -1475,5 +1606,6 @@ export default function Workspace({
         </div>
       )}
     </div>
+    </ForexRiskProfile.Provider>
   );
 }

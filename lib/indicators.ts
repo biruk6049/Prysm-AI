@@ -34,7 +34,7 @@ export function rsi(rows: Row[], period = 14): number | null {
   }
   const avgGain = gains / period;
   const avgLoss = losses / period;
-  if (avgLoss === 0) return 100;
+  if (avgLoss === 0) return avgGain === 0 ? 50 : 100;
   const rs = avgGain / avgLoss;
   return 100 - 100 / (1 + rs);
 }

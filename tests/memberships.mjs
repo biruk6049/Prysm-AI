@@ -13,9 +13,15 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = "https://offline.invalid";
 process.env.PRYSM_ORIGIN = "https://example.org";
 process.env.SUPABASE_SECRET_KEY = "test-only";
 const rows = [];
+const changes = [];
 let unavailable = false;
 mock.method(globalThis, "fetch", async (request, init) => {
   const url = new URL(request.url || request);
+  if (url.pathname === "/rest/v1/audit_log") {
+    assert.equal(init.method, "POST");
+    changes.push(JSON.parse(init.body));
+    return new Response(null, { status: 201 });
+  }
   assert.equal(
     url.origin + url.pathname,
     "https://offline.invalid/rest/v1/billing_orders",
@@ -157,6 +163,7 @@ const paid = await m.access("a", now);
 assert.equal(paid.method, "Visa");
 assert.equal(paid.limits.messages, 150);
 assert.equal(await check(ref, "a"), "Verified");
+assert.deepEqual(changes, [{ owner: "a", action: "plan_change" }]);
 assert.deepEqual(await m.access("a", now), paid);
 assert.equal((await m.access("a", paid.until)).plan, "Free");
 assert.equal((await m.dashboard("b", now)).orders.length, 0);

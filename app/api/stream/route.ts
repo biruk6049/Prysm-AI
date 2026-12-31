@@ -54,7 +54,7 @@ export async function GET(req: Request) {
           if (full)
             nextHistory =
               Date.now() +
-              (symbols.some((s) => !data.history[s]?.length) ? 15000 : 300000);
+              (symbols.some((s) => !data.history[s]?.length && !data.references?.[s]?.length) ? 15000 : 300000);
           if (stop) return;
           publish(data);
           try {
