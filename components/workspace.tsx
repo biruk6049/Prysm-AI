@@ -283,7 +283,7 @@ export default function Workspace({
     }
     void loadAlerts();
     const timer = setInterval(loadAlerts, 60000);
-    return () => { loaded = true; clearInterval(timer); };
+    return () => { clearInterval(timer); };
   }, []);
   function openMarket(symbol: string) {
     go(1);
