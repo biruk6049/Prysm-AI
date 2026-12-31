@@ -1,11 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Clock3, ExternalLink } from "lucide-react";
+import { Bell, Clock3, ExternalLink } from "lucide-react";
 import { events, newsRisk, sources } from "../../lib/forex/calendar";
-import { pairs, type Pair } from "../../lib/forex/pairs";
+import { fxPrice, pairs, type Pair, type ReferencePoint } from "../../lib/forex/pairs";
 import { contract, lotTypes, sessions, sizePosition, type strength } from "../../lib/forex/tools";
 import { useSignalTime } from "../signal/verdict-card";
 import { ForexRisk } from "./risk";
+import { targets } from "../../lib/forex/practice";
+import { referenceStudy } from "../../lib/forex/reference-study";
+import { Patterns } from "./patterns";
+import type { Row } from "../../lib/market";
 import styles from "./tools.module.css";
 
 type Ranking = ReturnType<typeof strength>;
@@ -33,6 +37,7 @@ function Calculator({ symbol, day }: { symbol: Pair; day?: Ranking }) {
     });
   } catch (e) { message = (e as Error).message; }
   const { pip, units } = contract(pair);
+  const plan = result && targets(pair, Number(entry), Number(stop));
   return (
     <section className="panel">
       <h2>Position size</h2>
@@ -50,20 +55,70 @@ function Calculator({ symbol, day }: { symbol: Pair; day?: Ranking }) {
         {cross && <label>USD per {quote}<input type="number" min="0" step="any" value={rate}
           placeholder={day?.conversions[quote]?.toFixed(7)} onChange={e => setRate(e.target.value)} /></label>}
       </div>
-      {cross && !rate && day && <small>Using Frankfurter daily conversion as of {day.date}. Enter a rate to override.</small>}
+      {cross && !rate && day && <small>Using Currency API daily conversion as of {day.date}. Enter a rate to override.</small>}
       <output aria-live="polite">
         {result ? <>
           <b>{Number(result.lots.toFixed(6))} {lot} lots</b>
           <span>{result.distance} pips · {money(result.pipValue)} per pip per {lot} lot</span>
           <span>Estimated risk {money(result.riskAmount)} of {money(result.budget)} budget</span>
+          {plan && <>
+            <span>{plan.direction} example · Stop loss {fxPrice(pair, Number(stop))}</span>
+            <span>Take profit · 1R {fxPrice(pair, plan.first)} · 2R {fxPrice(pair, plan.second)}</span>
+          </>}
           {!result.standardLots && <span>Below one micro lot at this risk budget.</span>}
         </> : message || "Enter entry and stop prices to calculate estimated risk."}
       </output>
       <small>1 pip = {pip}. Standard contract: {units.toLocaleString("en-US")} {pair.startsWith("X") ? "troy ounces" : "units"}.
         Rounded down to 0.01 standard lots. Verify your broker’s contract size, spread and overnight swap.
+        R is the entry-to-stop price distance. Targets illustrate that distance, not a forecast.
         Costs and slippage are excluded.</small>
     </section>
   );
+}
+
+function DailyAlert({symbol, reference}: {symbol: Pair; reference?: ReferencePoint[]}) {
+  const [message, setMessage] = useState("");
+  const [busy, saving] = useState(false);
+  const [condition, setCondition] = useState("above");
+  const [price, setPrice] = useState("");
+  const study = referenceStudy(symbol, reference);
+  async function create(form: FormData) {
+    if (busy) return;
+    saving(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/alerts", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"create",symbol,kind:"reference",condition:form.get("condition"),
+          targetPrice:Number(form.get("price"))})});
+      if (!res.ok) { setMessage((await res.json()).error || "Could not save alert."); return; }
+      setMessage("Daily reference alert saved. Manage it in Notifications.");
+      window.dispatchEvent(new Event("prysm:alerts"));
+    } catch { setMessage("Could not save alert. Please retry."); }
+    finally { saving(false); }
+  }
+  return <section className="panel">
+    <h2><Bell size={18} aria-hidden /> Daily reference alert</h2>
+    {study && <>
+      <p>{study.text}</p>
+      <small>Currency API · {study.date} · Based on daily observations only.</small>
+      <div className="r3filters">
+        {(["above","below"] as const).map(side =>
+          <button type="button" key={side} onClick={() => {
+            setPrice(fxPrice(symbol, side === "above" ? study.high : study.low));
+            setCondition(side);
+            setMessage("");
+          }}>Use prior {side === "above" ? "high" : "low"}</button>)}
+      </div>
+    </>}
+    <small>{symbol} · Notify me once when the latest daily rate meets my threshold. This can include today’s published value.</small>
+    <form className={styles.fields} onSubmit={e => {e.preventDefault(); void create(new FormData(e.currentTarget));}}>
+      <label>Condition<select name="condition" value={condition} onChange={e => setCondition(e.target.value)}><option value="above">At or above</option><option value="below">At or below</option></select></label>
+      <label>Reference level<input name="price" value={price} onChange={e => setPrice(e.target.value)} type="number" min="0.00000001" step="any" required /></label>
+      <button className="primary" disabled={busy}>{busy ? "Saving…" : "Save reminder"}</button>
+    </form>
+    {message && <p role="status">{message}</p>}
+    <small>Delayed daily rates cannot trigger live entry alerts. In-app checks run about once a minute while the workspace is visible, outside your quiet hours.</small>
+  </section>;
 }
 
 function Clocks({ now }: { now: number }) {
@@ -95,7 +150,7 @@ function Clocks({ now }: { now: number }) {
   );
 }
 
-export function ForexTools({ symbol }: { symbol: Pair }) {
+export function ForexTools({ symbol, rows, reference }: { symbol: Pair; rows?: Row[]; reference?: ReferencePoint[] }) {
   const now = useSignalTime();
   const event = now && newsRisk(now);
   const [data, setData] = useState<StrengthData>();
@@ -121,8 +176,10 @@ export function ForexTools({ symbol }: { symbol: Pair }) {
     <>
       {event && <div className="fxWarning" role="alert">WAIT · {event.name} is within 30 minutes. Price gaps and wider spreads are possible.</div>}
       <ForexRisk />
+      <Patterns symbol={symbol} rows={rows} />
       <div className={styles.tools}>
         <Calculator symbol={symbol} day={data?.day} />
+        <DailyAlert symbol={symbol} reference={reference}/>
         {now && <Clocks now={now} />}
         <section className="panel">
           <h2>Currency strength</h2>
@@ -131,7 +188,7 @@ export function ForexTools({ symbol }: { symbol: Pair }) {
             <button aria-pressed={period === "week"} onClick={() => setPeriod("week")}>7d</button>
           </div>
           {selected && <>
-            <small>Frankfurter daily reference · {selected.start} to {selected.date}. Geometric mean change against seven peers.</small>
+            <small>Currency API daily reference · {selected.start} to {selected.date}. Geometric mean change against seven peers.</small>
             {selected.ranking.map(({ currency, change }, i) => (
               <div className={styles.row} key={currency}><span>{i + 1}. {currency}</span>
                 <span>{change > 0 ? "+" : ""}{change.toFixed(3)}%</span></div>

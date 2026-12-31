@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { cached, crossRates, forex } from "../lib/forex/provider";
 import { extractPairs, fxPrice, marketSlug, pairFromSlug, pairs } from "../lib/forex/pairs";
 import { context } from "../lib/signal/analysis";
+import { dailyRates } from "../lib/forex/daily";
 
 test("FX and metals resolve in search and through one-segment routes", async () => {
   assert.equal((await forex.search("")).length, 14);
@@ -46,16 +47,28 @@ test("an API key alone cannot enable live quotes; references remain ineligible e
     else delete process.env.TWELVE_DATA_API_KEY;
   });
   t.mock.method(globalThis, "fetch", async (u: URL) => {
-    assert.equal(u.hostname, "api.frankfurter.dev");
-    return Response.json([
-      { date: "2026-12-30", base: "USD", quote: "JPY", rate: 140 },
-      { date: "2026-12-31", base: "USD", quote: "JPY", rate: 142 },
-    ]);
+    assert.equal(u.hostname, "cdn.jsdelivr.net");
+    const date = u.pathname.split("@").at(-1)!.split("/")[0];
+    return Response.json({date: date === "latest" ? new Date().toISOString().slice(0, 10) : date,
+      usd: { usd: 1, eur: .9, gbp: .8, aud: 1.4, nzd: 1.6, cad: 1.3, jpy: 142, chf: .9, xau: .0003, xag: .02 }});
   });
   const quote = await forex.getQuote("USD/JPY");
   assert.equal(quote.reference, true);
+  assert.equal(quote.provider, "Currency API");
   assert.equal(quote.price, 142);
   assert.equal(context({ ...quote, status: "Session", asOf: Date.now() }, "forex", []).blocked, "Data delayed");
   assert.deepEqual(await forex.getCandles("USD/JPY", "1d", 20), []);
   await assert.rejects(forex.getQuote("USD/XYZ"), /Unsupported/);
+});
+
+test("Currency API retries an incomplete snapshot on its mirror and rejects wrong dates", async t => {
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (u: URL) => {
+    calls.push(u.hostname);
+    const usd = { usd: 1, eur: .9, gbp: .8, aud: 1.4, nzd: 1.6, cad: 1.3, jpy: 142, chf: .9, xau: .0003, xag: .02 };
+    return Response.json({date: "2024-05-20", usd: u.hostname === "cdn.jsdelivr.net" ? {} : usd});
+  });
+  assert.equal((await dailyRates("2024-05-20")).values.JPY, 142);
+  assert.deepEqual(calls, ["cdn.jsdelivr.net", "2024-05-20.currency-api.pages.dev"]);
+  await assert.rejects(dailyRates("2024-05-19"));
 });

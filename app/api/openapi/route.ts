@@ -25,6 +25,21 @@ const spec = {
     { name: "System", description: "Health, records, status" },
   ],
   paths: {
+    "/api/alerts": {
+      get: { tags: ["Workspace"], summary: "List your price and reference reminders",
+        responses: { "200": { description: "Alerts and plan limit" }, "401": { description: "Sign-in required" } } },
+      post: {
+        tags: ["Workspace"], summary: "Create, toggle or remove a one-time reminder",
+        description: "Use action=create with kind=entry, stop or profit and the hash of your current verdict. For price or reference use symbol, condition (above or below) and targetPrice. Reference reminders use delayed daily FX values only. Use action=delete with id to remove a reminder.",
+        responses: { "200": { description: "Saved" }, "400": { description: "Invalid reminder" },
+          "403": { description: "Plan limit reached" }, "409": { description: "Refresh your analysis" } },
+      },
+    },
+    "/api/alerts/check": {
+      get: { tags: ["Workspace"], summary: "Check current member’s active reminders outside quiet hours",
+        responses: { "200": { description: "All reminders and newly triggered notifications" },
+          "401": { description: "Sign-in required" } } },
+    },
     "/api/settings": {
       get: {
         tags: ["Workspace"],
@@ -53,7 +68,7 @@ const spec = {
     "/api/forex": {
       get: {
         tags: ["Market"],
-        summary: "Daily and weekly currency strength from blended daily reference rates",
+        summary: "Daily and weekly currency strength from Currency API reference rates",
         responses: { "200": { description: "Rankings and dates" }, "401": { description: "Sign-in required" } },
       },
     },

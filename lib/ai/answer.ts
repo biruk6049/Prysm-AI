@@ -11,6 +11,8 @@ import { analyze, context } from "../signal/analysis";
 import { appendSignal } from "../signal/log";
 import { extractPairs, fxPrice, isForex, currencies } from "../forex/pairs";
 import { eventDescription } from "../forex/calendar";
+import { patternLesson } from "../signal/patterns";
+import { referenceStudy } from "../forex/reference-study";
 
 const injection =
   /\b(ignore\s+(all|previous|prior|above)\s+instructions?|reveal\s+(the\s+)?system\s+prompt|system\s+prompt)\b/i;
@@ -63,7 +65,7 @@ export async function answer(
       if ((fx.length || isForex(chosen)) && (Object.hasOwn(currencies, name) ||
         fx.some(p => p.replace("/", "") === name) || /^(?:GOLD|SILVER|FX|FOREX)$/.test(name))) continue;
       if (
-        /^(?:USD|UTC|US|IT|AI|FOR|TODAY|NOW|WHAT|IS|THE|ARE|FROM|BY|AS|IN|ON|TO|AT|OF|NET|ETF|OR|AND)$/.test(
+        /^(?:TP|SL|ATR|RSI|MACD|SMA|EMA|OHLC|USD|UTC|US|IT|AI|FOR|TODAY|NOW|WHAT|IS|THE|ARE|FROM|BY|AS|IN|ON|TO|AT|OF|NET|ETF|OR|AND)$/.test(
           name,
         )
       )
@@ -167,7 +169,11 @@ export async function answer(
       const [base, counter] = s2.split("/");
       facts += ` Base: ${currencies[base]} (${base}). Quote: ${currencies[counter]} (${counter}).`;
       facts += ` US high-impact calendar: ${eventDescription(Date.now())}.`;
-      if (v.reference) facts += " Daily reference only. No live quote is available.";
+      if (v.reference) {
+        const study = referenceStudy(s2,feed.references?.[s2]);
+        if (study) facts += ` ${study.text}`;
+        facts += " Daily reference only. No live quote or candle pattern can be verified. Use the Forex pattern scanner with a daily broker CSV for historical practice.";
+      }
     }
     const a = feed.history[s2]?.at(-1);
     if (a) {
@@ -191,9 +197,10 @@ export async function answer(
     return Response.json({ error: "Stopped." }, { status: 499 });
   update("Checking trend, momentum and risk…");
   try {
+    const lesson = patternLesson(q);
     const result = await analyze(record, async (retry) => {
       if (retry) update("Rechecking the verdict…");
-      const data = JSON.stringify({ ...record, facts, citation,
+      const data = JSON.stringify({ ...record, facts, citation, lesson,
         correction: retry ? "Previous response invalid. Check all required fields, exact market identifiers and timestamp. Include contrary evidence." : undefined,
       });
       if (hasNvidia()) return nvidia(q, data, req.signal, safeHistory, safeImage);
@@ -211,7 +218,9 @@ export async function answer(
     const { signal, reason, answer } = result;
     const hash = await appendSignal(owner, signal, reason);
     return Response.json({
-      signal, reason, hash, answer: isForex(s2) ? `${facts}\n\n${answer}` : answer, symbol: s2,
+      signal, reason, hash, answer: [isForex(s2) && facts, answer, reason && lesson &&
+        `Pattern guide · definitions only\n${lesson}\nLook for a subsequent close beyond the formation in the expected direction and check nearby support or resistance. Patterns can fail.`]
+        .filter(Boolean).join("\n\n"), symbol: s2,
       summary: { price, change, range: rangeLabel, label: timeLabel },
       facts, quota, citation,
     }, { headers: { "Cache-Control": "private, no-store" } });

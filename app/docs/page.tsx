@@ -34,7 +34,7 @@ export default function Page() {
       <p>
         Forex charts use <a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a>,
         Copyright © 2025 TradingView, Inc. Daily reference rates are calculated from
-        <a href="https://frankfurter.dev/"> Frankfurter</a> blended rates. These are
+        <a href="https://github.com/fawazahmed0/exchange-api"> Currency API</a> USD snapshots. These are
         informational daily values. Prysm requires a separate licensed quote for live verdicts.
       </p>
       <p>
@@ -43,6 +43,21 @@ export default function Page() {
         daily candles. A closed exchange shows the last available price. Saved
         insights keep the date and numbers from the session you bookmarked.
       </p>
+      <h2>Check a Forex setup</h2>
+      <p>In Markets, open a Forex pair and choose a formation in the pattern guide.
+        To study a broker export, use daily CSV rows with the header Date,Open,High,Low,Close,
+        oldest first. Use YYYY-MM-DD dates before today in UTC. Check the symbol yourself.
+        Prysm reads the file locally, checks the last completed formation and compares
+        its preceding trend with the prior five candles. FX patterns allow adjacent opens.
+        A match needs independent confirmation and can fail.</p>
+      <p>The position calculator illustrates take-profit levels at one and two times the
+        distance from entry to stop loss. These examples exclude costs and do not predict returns.
+        Verdict alerts watch the actual entry zone until the verdict expires, the stop level,
+        or the nearest edge of the take-profit zone. A reminder never places an order.</p>
+      <p>Daily reference reminders compare your threshold with a delayed daily rate.
+        They cannot identify intraday moves. Leave the workspace visible for in-app checks
+        approximately once per minute. Quiet hours follow your Settings time zone.
+        Open Notifications to review or remove one-time reminders.</p>
       <h2>Explore with the keyboard</h2>
       <p>
         Press Ctrl or ⌘ + K to search. Use arrow keys to inspect the focused

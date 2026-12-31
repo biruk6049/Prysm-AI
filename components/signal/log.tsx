@@ -70,7 +70,9 @@ export function SignalLog({ log, status }: ReturnType<typeof useSignals>) {
               <small>{new Date(row.created).toLocaleString()}</small>
             </summary>
             <p>{signal.thesis}</p>
-            <p>Invalidation: {signal.invalidation ?? "—"} · Against: {signal.counter_argument}</p>
+            <p>Stop loss: {signal.invalidation ?? "—"} · Take profit: {signal.target_zone
+              ? `${signal.target_zone.low} – ${signal.target_zone.high}` : "—"}</p>
+            <p>Against: {signal.counter_argument}</p>
             {trade && <p>Paper trade: {trade.units} units at {trade.entry}</p>}
             <small>SHA-256 · {row.hash}</small>
           </details>

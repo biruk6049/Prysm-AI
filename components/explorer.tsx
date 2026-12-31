@@ -293,12 +293,14 @@ export function InstrumentView({
   symbol,
   back,
   watch,
+  canSave,
   toggle,
   owner,
 }: {
   symbol: string;
   back: () => void;
   watch: string[];
+  canSave: boolean;
   toggle: (s: string) => void;
   owner: string;
 }) {
@@ -339,6 +341,7 @@ export function InstrumentView({
               </div>
               <button
                 className="icon"
+                disabled={!canSave}
                 aria-label={
                   active ? "Remove from watchlist" : "Add to watchlist"
                 }
@@ -392,7 +395,7 @@ export function InstrumentView({
               <>
                 <ForexChart symbol={s} reference={reference} rows={feed?.history[s]} candles={candles} days={days} />
                 <small>
-                  {reference ? `Frankfurter · Blended daily reference · As of ${reference.at(-1)?.date}. No live signals.`
+                  {reference ? `Currency API · Daily reference · As of ${reference.at(-1)?.date}. No live signals.`
                     : c && `Twelve Data · As of ${c[0]} · Daily high ${fxPrice(s, c[2])} · Low ${fxPrice(s, c[3])}`}
                 </small>
               </>
@@ -411,7 +414,7 @@ export function InstrumentView({
               </button>
             )}
           </div>
-          {fx && <ForexTools symbol={s} />}
+          {fx && <ForexTools key={s} symbol={s} reference={reference} rows={v?.reference ? undefined : feed?.history[s]} />}
           <Reader s={s} owner={owner} />
         </>
       )}

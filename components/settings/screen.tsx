@@ -154,7 +154,8 @@ export function SettingsScreen({ initial, email, provider, plan }: Props) {
             </>}
             {key === "notifications" && <>
               {toggle("inApp", "In-app alerts", "የመተግበሪያ ማሳወቂያዎች")}
-              {email && toggle("emailAlerts", "Email alerts", "የኢሜይል ማሳወቂያዎች", email)}
+              <p>{t("Alerts are checked about once a minute while your workspace is visible. Email delivery is unavailable.",
+                "የሥራ ቦታዎ ክፍት ሲሆን ማሳወቂያዎች በየደቂቃው ይፈተሻሉ። በኢሜይል መላክ አይቻልም።")}</p>
               {toggle("quietHours", "Quiet hours", "የጸጥታ ሰዓታት", p.timezone)}
               {p.quietHours && <>
                 {field(t("From", "ከ"), <input type="time" value={p.quietStart} onChange={e => edit({ quietStart: e.target.value })} />)}

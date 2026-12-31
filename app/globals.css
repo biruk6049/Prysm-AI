@@ -2168,10 +2168,19 @@ button:disabled {
   }
 }
 @media (max-width: 500px) {
-  .actions .primary svg,
-  .bell {
+  .actions .primary svg {
     display: none;
   }
+  .headright .bell {
+    border: none;
+    padding: 0;
+  }
+  .headright .quoteRefresh {
+    font-size: 0;
+    gap: 0;
+    margin: 0;
+  }
+  .toast { width: min(360px, calc(100% - 32px)); overflow-wrap: anywhere; }
   .herobuttons a {
     padding: 0 10px;
   }
@@ -2217,9 +2226,6 @@ button:disabled {
   }
   .tiles .spark {
     width: 32%;
-  }
-  .headright .quoteRefresh svg {
-    display: none;
   }
 }
 /* Light mode */

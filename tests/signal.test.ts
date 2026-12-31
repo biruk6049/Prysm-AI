@@ -109,6 +109,14 @@ test("technical calculations compare with prior bars and keep a flat market neut
   assert.equal(technicals([]), null);
 });
 
+test("a fresh FX quote cannot rehabilitate old bars or a fabricated pattern", async () => {
+  assert.equal(context({...quote,s:"EUR/USD"},"forex",bars).blocked,"Daily candles out of date");
+  assert.deepEqual(context({...quote,reference:true},"forex",bars).completedPatterns,[]);
+  const falseClaim = reply({...signal,thesis:"Bullish Harami at the recent low."});
+  assert.equal(await analyze(input,async()=>falseClaim,()=>time),null);
+  assert.equal((await analyze(input,async retry=>retry?reply(signal):falseClaim,()=>time))?.signal.action,"BUY");
+});
+
 test("fingerprint covers all fields including contrary evidence", () => {
   const hash = fingerprint(JSON.stringify(signal));
   assert.match(hash, /^[a-f0-9]{64}$/);

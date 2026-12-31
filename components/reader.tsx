@@ -711,7 +711,7 @@ export function Reader({
                   "Compare with live price",
                   "Explain the daily range",
                 ]
-              : [
+              : isForex(follow) ? ["Explain Three Black Crows", "Explain Bullish Harami", "Check stop loss and take profit"] : [
                   "Latest price for " + follow,
                   "Explain volume",
                   recent ? "Explain the chart range" : "Summarize this session",

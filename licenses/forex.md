@@ -4,12 +4,15 @@ Reviewed 31 December 2026. No subscription or commercial redistribution agreemen
 
 ## Default data
 
-[Frankfurter](https://frankfurter.dev/) permits its blended rates in commercial products.
-The [data terms](https://frankfurter.dev/license/) distinguish blended rates from data
-requested directly from individual providers. Prysm requests the blended series,
-converts USD-based rates into same-date crosses, and labels these values as daily
-references. They are unsuitable for live signals, price triggers, or intraday candles.
-Dates identify the observation day; the API supplies no execution time.
+[Currency API](https://github.com/fawazahmed0/exchange-api) publishes free daily
+snapshots via jsDelivr and Cloudflare Pages. The project uses
+[CC0](https://github.com/fawazahmed0/exchange-api/blob/main/LICENSE), including commercial
+reuse of the publisher's rights, with no warranty or clearance of third-party rights.
+Prysm derives same-day crosses from USD rates and uses them only for reference,
+including explicitly labelled daily threshold reminders. These snapshots cannot
+establish actual market highs, lows, trade times or executable prices.
+`node --import tsx scripts/fx-history.ts` refreshes the optional 180-day history
+seed. Runtime fetches the latest snapshot and fills missing days from the dated archives.
 
 ## Optional licensed data
 
@@ -28,7 +31,7 @@ Dates identify the observation day; the API supplies no execution time.
 After rights are confirmed, configure `TWELVE_DATA_API_KEY` and set
 `PRYSM_FX_LICENSED=true` on the server. Metals additionally require
 `PRYSM_METALS_LICENSED=true`. Leave both switches off if permissions lapse.
-Quotes are cached for 10 seconds, candles for 60 seconds, and blended reference
+Quotes are cached for 10 seconds, candles for 60 seconds, and daily reference
 history for one hour. Configure `UPSTASH_REDIS_REST_URL` and
 `UPSTASH_REDIS_REST_TOKEN` for shared caching. Individual server instances
 coalesce requests and retain a local cache during Redis outages.

@@ -34,5 +34,5 @@ export function guard(signal: Signal, now = Date.now(), blocked?: string) {
     const reward = Math.abs((target.low + target.high) / 2 - mid);
     return { signal: { ...signal, risk_reward: Number((reward / Math.abs(mid - stop)).toFixed(2)) } };
   }
-  return { signal: { ...signal, risk_reward: null } };
+  return { signal: { ...signal, risk_reward: null, entry_zone: null, invalidation: null, target_zone: null } };
 }

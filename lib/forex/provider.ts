@@ -3,7 +3,9 @@ import { z } from "zod";
 import type { MarketDataProvider, Timeframe, Candle } from "../market-data";
 import type { Quote } from "../quotes";
 import { marketOpen } from "../signal/hours";
-import { currencies, isForex, pairName, pairs, type Pair, type ReferencePoint } from "./pairs";
+import { isForex, pairName, pairs, type Pair, type ReferencePoint } from "./pairs";
+import { dailyRates, dayMs, isoDay } from "./daily";
+import history from "./history.json";
 
 const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
 const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
@@ -11,7 +13,7 @@ const redis = url && token ? new Redis({ url, token, retry: false }) : undefined
 const cache = new Map<string, { until: number; result: Promise<unknown> }>();
 
 export function cached<T>(key: string, seconds: number, load: () => Promise<T>): Promise<T> {
-  const k = `fx:v1:${key}`;
+  const k = `fx:v2:${key}`;
   const existing = cache.get(k);
   if (existing && existing.until > Date.now()) return existing.result as Promise<T>;
   const result = (async () => {
@@ -64,12 +66,26 @@ export function crossRates(raw: unknown) {
 }
 
 export function referenceRates() {
-  return cached("blended", 3600, async () => {
-    const endpoint = new URL("https://api.frankfurter.dev/v2/rates");
-    endpoint.searchParams.set("base", "USD");
-    endpoint.searchParams.set("quotes", Object.keys(currencies).filter(c => c !== "USD").join(","));
-    endpoint.searchParams.set("from", new Date(Date.now() - 270 * 86400000).toISOString().slice(0, 10));
-    return crossRates(await request(endpoint));
+  return cached("daily", 3600, async () => {
+    const latest = await dailyRates("latest");
+    const end = Date.parse(latest.date);
+    if (Date.now() - end > 4 * dayMs) throw Error("Outdated FX source");
+    const saved = new Map<string, typeof latest>(history.map(r => [r.date, r]));
+    saved.set(latest.date, latest);
+    const days = Array.from({ length: 180 }, (_, i) => isoDay(end - i * dayMs));
+    const missing = days.filter(date => !saved.has(date));
+    // Bounded parallelism and a total deadline even on a cold deployment.
+    const deadline = AbortSignal.timeout(6500);
+    await Promise.all(Array.from({ length: Math.min(5, missing.length) }, async () => {
+      while (missing.length && !deadline.aborted) {
+        const date = missing.shift()!;
+        try { saved.set(date, await dailyRates(date, deadline)); }
+        catch { /* Leave a gap instead of interpolating a price. */ }
+      }
+    }));
+    return crossRates(days.flatMap(date =>
+      Object.entries(saved.get(date)?.values ?? {}).map(([quote, rate]) =>
+        ({ date, base: "USD", quote, rate }))));
   });
 }
 
@@ -120,8 +136,9 @@ export class ForexProvider implements MarketDataProvider {
       }
       const series = (await referenceRates())[symbol];
       const last = series.at(-1), before = series.at(-2);
-      if (!last || !before) throw Error("Missing daily FX reference");
-      return { s: symbol, provider: "Frankfurter", price: last.rate, change: 100 * (last.rate / before.rate - 1),
+      if (!last || !before || Date.parse(last.date) - Date.parse(before.date) !== dayMs)
+        throw Error("Missing daily FX reference");
+      return { s: symbol, provider: "Currency API", price: last.rate, change: 100 * (last.rate / before.rate - 1),
         checked: Date.now(), asOf: Date.parse(last.date), time: last.date, reference: true,
         status: "Daily reference · delayed" };
     });

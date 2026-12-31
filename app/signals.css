@@ -104,3 +104,10 @@
 }
 .fxWarning b, .fxWarning label { display: flex; align-items: center; gap: 8px; }
 .fxWarning p { color: var(--bone); }
+.levelList { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.levelList .panel { padding: 14px; overflow-wrap: anywhere; }
+.levelList .row { flex-wrap: wrap; }
+.options .levelList button { width: 44px; }
+.levelList small { display: block; margin-top: 6px; }
+.r3detail { grid-template-columns: minmax(0, 1fr); }
+.r3detail > * { min-width: 0; }

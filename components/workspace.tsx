@@ -49,6 +49,7 @@ import { Theme } from "./theme";
 import { useFeed } from "./feed";
 import type { User } from "@supabase/supabase-js";
 import type { Alert } from "../lib/alerts";
+import { levelNames } from "../lib/alert-rules";
 import { Prism, useRecords } from "./snapshot";
 import { Explorer, InstrumentView, findList, useList } from "./explorer";
 import { Reader } from "./reader";
@@ -260,16 +261,34 @@ export default function Workspace({
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [alertError, setAlertError] = useState("");
   const [quietState, setQuietState] = useState(false);
+  const [alertsEnabled, enableAlerts] = useState(true);
+  const [alertDot, setAlertDot] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(0);
+  const [toast, notify] = useState(""),
+    [profile, rename] = useState(name);
   useEffect(() => {
-    let loadPending = false;
+    let loadPending = false, again = false;
+    const ctrl = new AbortController();
     async function loadAlerts() {
-      if (loadPending) return;
+      if (ctrl.signal.aborted || document.hidden) return;
+      if (loadPending) { again = true; return; }
       loadPending = true;
       try {
-        const res = await fetch("/api/alerts/check", { cache: "no-store" });
+        const res = await fetch("/api/alerts/check", { cache: "no-store", signal: ctrl.signal });
         if (res.ok) {
           const data = await res.json();
-          setAlerts(data.triggered || []);
+          if (ctrl.signal.aborted) return;
+          setAlerts(data.alerts || []);
+          setCheckedAt(Date.now());
+          enableAlerts(data.enabled);
+          const fired: Alert[] = data.triggered || [];
+          if (fired.length) {
+            setAlertDot(true);
+            const first = fired[0];
+            const value = first.observedPrice ?? first.targetPrice;
+            notify(`${first.symbol} · ${levelNames[first.kind]} reached at ${isForex(first.symbol)
+              ? fxPrice(first.symbol,value) : cash(value)}${fired.length > 1 ? ` · +${fired.length-1} more` : ""}. Review notifications.`);
+          }
           setAlertError("");
           setQuietState(Boolean(data.quiet));
         } else if (res.status === 401) {
@@ -278,13 +297,32 @@ export default function Workspace({
           setAlertError("Alerts unavailable.");
         }
       } catch {
-        setAlertError("Alerts unavailable.");
+        if (!ctrl.signal.aborted) setAlertError("Alerts unavailable.");
+      } finally {
+        loadPending = false;
+        if (again) { again = false; void loadAlerts(); }
       }
     }
     void loadAlerts();
     const timer = setInterval(loadAlerts, 60000);
-    return () => { clearInterval(timer); };
+    window.addEventListener("prysm:alerts", loadAlerts);
+    document.addEventListener("visibilitychange", loadAlerts);
+    return () => {
+      ctrl.abort();
+      clearInterval(timer);
+      window.removeEventListener("prysm:alerts", loadAlerts);
+      document.removeEventListener("visibilitychange", loadAlerts);
+    };
   }, []);
+  async function removeAlert(id: string) {
+    try {
+      const res = await fetch("/api/alerts", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"delete",id})});
+      if (!res.ok) throw Error();
+      setAlerts(prev => prev.filter(a => a.id !== id));
+      window.dispatchEvent(new Event("prysm:alerts"));
+    } catch { notify("Could not remove alert. Please retry."); }
+  }
   function openMarket(symbol: string) {
     go(1);
     showDetail(symbol);
@@ -295,9 +333,6 @@ export default function Workspace({
       "/app/markets/" + marketSlug(symbol.endsWith(".US") ? symbol : name),
     );
   }
-  const [toast, notify] = useState(""),
-    [profile, rename] = useState(name);
-
   function close() {
     show("");
     setKind("All");
@@ -464,6 +499,10 @@ export default function Workspace({
     return () => clearTimeout(timer);
   }, [toast]);
   function toggle(key: "saved" | "watch", value: string) {
+    if (!ready) {
+      notify(sync === "Connecting…" ? "Workspace still loading. Try again shortly." : "Reconnect before saving changes.");
+      return;
+    }
     const exists = p[key].includes(value);
     update({
       [key]: exists ? p[key].filter((v) => v !== value) : [...p[key], value],
@@ -937,19 +976,22 @@ export default function Workspace({
             {preferences ? <a href="/settings#appearance" className="icon" aria-label="Appearance"><Palette /></a> : <Theme />}
             {page === 0 && (
               <button
-                className="quoteRefresh row"
-                onClick={retry}
-                title="Refresh market data"
+                  className="quoteRefresh row"
+                  onClick={retry}
+                  aria-label="Refresh market data"
+                  title="Refresh market data"
               >
                 <RefreshCw size={14} />
                 Refresh
               </button>
             )}
-            <span className={"bell " + (p.read ? "" : "dot")}>
+            <span className={"bell " + (alertDot ? "dot" : "")}>
               <Icon
                 title="Notifications"
                 onClick={() => {
                   open("alerts");
+                  setAlertDot(false);
+                  window.dispatchEvent(new Event("prysm:alerts"));
                   update({ read: true });
                 }}
               >
@@ -1023,6 +1065,7 @@ export default function Workspace({
                 symbol={detail}
                 back={() => go(1)}
                 watch={watch}
+                canSave={ready}
                 toggle={(v) => toggle("watch", v)}
                 owner={user.id}
               />
@@ -1376,32 +1419,36 @@ export default function Workspace({
               <>
                 {alerts.length ? (
                   <>
-                    <h2>Notifications</h2>
-                    <div className="cards">
-                      {alerts.map((a) => (
+                    <div className="levelList">
+                      {alerts.map((a) => {
+                        const fmt = (n:number) => isForex(a.symbol) ? fxPrice(a.symbol,n) : cash(n);
+                        return (
                         <div key={a.id} className="panel">
                           <div className="row between">
-                            <span>{a.symbol}</span>
-                            <span>
-                              {a.condition === "above"
-                                ? `Above ${cash(a.targetPrice)}`
-                                : `Below ${cash(a.targetPrice)}`}
-                            </span>
+                            <b>{a.symbol} · {levelNames[a.kind]}</b>
+                            <button type="button" aria-label={`Remove ${a.symbol} alert`} onClick={() => removeAlert(a.id)}><Trash2 size={16}/></button>
                           </div>
+                          <span>{a.upperPrice ? `${fmt(a.targetPrice)} – ${fmt(a.upperPrice)}`
+                            : `${a.condition === "above" ? "At or above" : "At or below"} ${fmt(a.targetPrice)}`}</span>
                           <p className="ledgerCaption">
-                            {a.triggered ? "Triggered" : "Waiting"}
+                            {a.triggered ? `Triggered · ${new Date(a.triggeredAt!).toLocaleString()}`
+                              : a.expires && checkedAt >= a.expires ? "Expired · Run a fresh analysis"
+                              : !a.active ? "Paused" : a.expires ? `Watching until ${new Date(a.expires).toLocaleTimeString()}` : "Waiting"}
                           </p>
+                          {a.observedPrice && a.observedAt && <small>Observed {fmt(a.observedPrice)} · {a.kind === "reference"
+                            ? new Date(a.observedAt).toISOString().slice(0,10) : new Date(a.observedAt).toLocaleString()}</small>}
+                          {a.kind === "reference" && <small>Delayed daily observation only. No live signal.</small>}
                         </div>
-                      ))}
+                      );})}
                     </div>
                     <p className="ledgerCaption">
-                      Checked every minute. {quietState ? "Quiet hours — alerts paused." : ""}
+                      {!alertsEnabled ? "In-app alerts are off in Settings." : quietState ? "Quiet hours · alerts paused."
+                        : "Checked every minute while the workspace is visible. Brief price moves can be missed. Alerts never place orders."}
                     </p>
                   </>
                 ) : (
                   <>
-                    <h2>Notifications</h2>
-                    <p>No active alerts. Create one from a verdict card.</p>
+                    <p>No alerts yet. Create one from a verdict card or a Forex market.</p>
                   </>
                 )}
                 <button onClick={() => go(3)}>

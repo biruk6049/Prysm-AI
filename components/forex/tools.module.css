@@ -33,6 +33,7 @@
   gap: 6px;
   font-size: 13px;
 }
+.fields button { grid-column: 1 / -1; }
 .fields input,
 .fields select {
   background: var(--base);
@@ -61,4 +62,40 @@
 }
 .row[data-open="true"] {
   color: var(--accent-text);
+}
+.scanner, .columns, .columns > div, .scanner label, .scanner dl {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.scanner {
+  padding: clamp(14px, 2vw, 22px);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.columns, .scanner dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 18px;
+}
+.scanner dl > div {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--wash);
+}
+.scanner dd { margin: 4px 0 0; font: 500 15px Mono, monospace; }
+.scanner dt, .scanner label { font-size: 13px; }
+.scanner p, .scanner h2 { margin: 0; }
+.scanner input, .scanner select, .scanner button {
+  min-width: 0;
+  width: 100%;
+  color: var(--bone);
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+}
+@media (max-width: 400px) {
+  .fields { grid-template-columns: minmax(0, 1fr); }
 }

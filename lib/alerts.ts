@@ -1,124 +1,68 @@
-import { randomBytes } from "node:crypto";
 import { access } from "./billing";
 import { supabase } from "./db";
+import { matchesLevel, type Level } from "./alert-rules";
+import type { Quote } from "./quotes";
 
-export type Alert = {
+export type Alert = Level & {
   id: string;
-  symbol: string;
-  condition: "above" | "below";
-  targetPrice: number;
   active: boolean;
   created: number;
   triggered: boolean;
   triggeredAt: number | null;
+  observedAt?: number;
+  observedPrice?: number;
+  legacy?: boolean;
 };
 
 export async function listAlerts(owner: string): Promise<Alert[]> {
-  const { data, error } = await supabase
-    .from("price_alerts")
-    .select("id, symbol, condition, target_price, active, created, triggered, triggered_at")
-    .eq("owner", owner)
-    .order("created", { ascending: false });
-  if (error) throw error;
-  return (data || []).map((r: any) => ({
-    id: r.id,
-    symbol: r.symbol,
-    condition: r.condition,
-    targetPrice: r.target_price,
-    active: r.active,
-    created: r.created,
-    triggered: r.triggered,
-    triggeredAt: r.triggered_at,
+  // Older installations stored one-shot price watches separately. Keep them
+  // usable without copying member data or changing the original table.
+  const results = await Promise.all(["alerts","price_alerts"].map(async table => {
+    const { data, error } = await supabase.from(table).select("*").eq("owner", owner)
+      .in("condition",["above","below"]).order("created", { ascending: false });
+    if (error) throw error;
+    return data.map((r): Alert => ({
+      id: r.id, symbol: r.symbol, condition: r.condition, targetPrice: r.target_price,
+      active: r.active, created: r.created, triggered: r.triggered, triggeredAt: r.triggered_at,
+      kind: r.kind ?? "price", upperPrice: r.upper_price, expires: r.expires_at,
+      observedAt: r.observed_at, observedPrice: r.observed_price, legacy: table === "price_alerts",
+    }));
   }));
+  return results.flat().sort((a,b) => (b.triggeredAt ?? b.created) - (a.triggeredAt ?? a.created));
 }
 
-export async function createAlert(
-  owner: string,
-  symbol: string,
-  condition: "above" | "below",
-  targetPrice: number,
-  now = Date.now(),
-): Promise<Alert> {
-  const id = randomBytes(16).toString("hex");
-  const { error } = await supabase.from("price_alerts").insert({
-    id,
-    owner,
-    symbol,
-    condition,
-    target_price: targetPrice,
-    active: true,
-    created: now,
-    triggered: false,
-    triggered_at: null,
+export async function createAlert(owner: string, level: Level): Promise<Alert> {
+  const created = Date.now(), id = crypto.randomUUID();
+  const {error} = await supabase.from("alerts").insert({
+    id, owner, created, kind: level.kind, symbol: level.symbol, condition: level.condition,
+    target_price: level.targetPrice, upper_price: level.upperPrice, expires_at: level.expires,
   });
   if (error) throw error;
-  return {
-    id, symbol, condition, targetPrice, active: true, created: now,
-    triggered: false, triggeredAt: null,
-  };
+  return { ...level, id, created, triggeredAt: null, triggered: false, active: true };
 }
 
-export async function deleteAlert(owner: string, id: string): Promise<boolean> {
-  const { error } = await supabase
-    .from("price_alerts")
-    .delete()
-    .eq("id", id)
-    .eq("owner", owner);
+const tableOf = (a: Alert) => a.legacy ? "price_alerts" : "alerts";
+export async function changeAlert(owner: string, alert: Alert, active?: boolean) {
+  const table = supabase.from(tableOf(alert));
+  const { error } = await (active == null ? table.delete() : table.update({ active }))
+    .eq("owner", owner).eq("id", alert.id);
   if (error) throw error;
-  return true;
 }
 
-export async function toggleAlert(
-  owner: string,
-  id: string,
-  active: boolean,
-): Promise<boolean> {
-  const { error } = await supabase
-    .from("price_alerts")
-    .update({ active })
-    .eq("id", id)
-    .eq("owner", owner);
-  if (error) throw error;
-  return true;
-}
-
-export async function checkAlerts(
-  owner: string,
-  prices: Record<string, number>,
-): Promise<Alert[]> {
-  const { data: rows, error } = await supabase
-    .from("price_alerts")
-    .select("id, symbol, condition, target_price")
-    .eq("owner", owner)
-    .eq("active", true)
-    .eq("triggered", false);
-  if (error) throw error;
-
-  const now = Date.now();
+export async function checkAlerts(owner: string, alerts: Alert[], quotes: Record<string, Quote>) {
   const triggered: Alert[] = [];
-  for (const row of rows || []) {
-    const price = prices[row.symbol];
-    if (price === undefined) continue;
-    let fired = false;
-    if (row.condition === "above" && price >= row.target_price) fired = true;
-    if (row.condition === "below" && price <= row.target_price) fired = true;
-    if (fired) {
-      await supabase
-        .from("price_alerts")
-        .update({ triggered: true, triggered_at: now })
-        .eq("id", row.id)
-        .eq("triggered", false);
-      triggered.push({
-        id: row.id,
-        symbol: row.symbol,
-        condition: row.condition,
-        targetPrice: row.target_price,
-        active: true,
-        created: 0,
-        triggered: true,
-        triggeredAt: now,
-      });
-    }
+  for (const a of alerts) {
+    const now = Date.now();
+    const q = quotes[a.symbol];
+    if (!a.active || a.triggered || !matchesLevel(a, q, now)) continue;
+    const { error, data } = await supabase.from(tableOf(a)).update({
+      triggered: true, triggered_at: now, active: false,
+      ...(!a.legacy && { observed_at: q.asOf, observed_price: q.price }),
+    }).eq("owner", owner).eq("id", a.id).eq("active", true).eq("triggered", false)
+      .select("id").maybeSingle();
+    if (error) throw error;
+    if (data) triggered.push({ ...a, active: false, triggered: true, triggeredAt: now,
+      observedPrice: q.price, observedAt: q.asOf });
   }
   return triggered;
 }
