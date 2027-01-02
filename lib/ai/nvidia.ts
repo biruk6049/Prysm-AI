@@ -1,5 +1,5 @@
 import { fetch, EnvHttpProxyAgent } from "undici";
-import { instructions, outputSchema } from "../signal/analysis";
+import { signalFormat } from "../signal/analysis";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 const dispatcher = new EnvHttpProxyAgent();
@@ -15,6 +15,7 @@ export function hasNvidia() {
 
 export async function nvidia(
   question: string, record: string, signal?: AbortSignal, history: ChatTurn[] = [], image?: string,
+  format = signalFormat,
 ) {
   const key = nvidiaKey();
   if (!key) throw Error("NVIDIA NIM is not configured");
@@ -28,9 +29,9 @@ export async function nvidia(
     body: JSON.stringify({
       model: process.env.NVIDIA_MODEL?.trim() || process.env.nvidia_model?.trim() ||
         "nvidia/nemotron-3.5-super-vl-120b-a12b",
-      messages: [{ role: "system", content: instructions }, ...history, { role: "user", content }],
-      response_format: { type: "json_schema", json_schema: { name: "analysis", strict: true, schema: outputSchema } },
-      max_tokens: 1800, temperature: 0.15, chat_template_kwargs: { enable_thinking: false },
+      messages: [{ role: "system", content: format.instructions }, ...history, { role: "user", content }],
+      response_format: { type: "json_schema", json_schema: { name: "analysis", strict: true, schema: format.schema } },
+      max_tokens: format.tokens, temperature: 0.15, chat_template_kwargs: { enable_thinking: false },
     }),
     signal: AbortSignal.any([AbortSignal.timeout(45000), ...(signal ? [signal] : [])]),
   });

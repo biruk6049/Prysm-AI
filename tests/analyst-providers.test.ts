@@ -3,6 +3,8 @@ import test from "node:test";
 import { EnvHttpProxyAgent, MockAgent } from "undici";
 import { claude } from "../lib/ai/claude";
 import { nvidia } from "../lib/ai/nvidia";
+import { openAI } from "../lib/ai/openai";
+import { scanFormat } from "../lib/ai/scan";
 
 async function payload(body: unknown) {
   if (typeof body === "string") return JSON.parse(body);
@@ -47,5 +49,53 @@ test("NVIDIA vision and Claude enforce the same signal-first contract", async t 
   const stop = new AbortController();
   assert.deepEqual(JSON.parse(await nvidia("Trend?", "BTC", stop.signal, [], image)), output);
   assert.deepEqual(JSON.parse(await claude("Trend?", "BTC", stop.signal, [])), output);
+  agent.assertNoPendingInterceptors();
+});
+
+test("all text providers request the cross-market output schema for scans", async t => {
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  t.mock.method(EnvHttpProxyAgent.prototype, "dispatch", agent.dispatch.bind(agent));
+  for (const key of ["NVIDIA_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) {
+    const original = process.env[key];
+    process.env[key] = "offline";
+    t.after(() => {
+      if (original == null) delete process.env[key];
+      else process.env[key] = original;
+    });
+  }
+  t.after(() => agent.close());
+  const result = { answer: "Waiting for fresh prices.", focus: null, forecasts: [] };
+  const expected = JSON.stringify(result);
+  const required = ["answer", "focus", "forecasts"];
+  agent.get("https://integrate.api.nvidia.com")
+    .intercept({ path: "/v1/chat/completions", method: "POST" })
+    .reply(200, async ({ body }) => {
+      const request = await payload(body);
+      assert.deepEqual(request.response_format.json_schema.schema.required, required);
+      assert.equal(request.messages[0].content, scanFormat.instructions);
+      return { choices: [{ message: { content: expected } }] };
+    });
+  agent.get("https://api.anthropic.com")
+    .intercept({ path: "/v1/messages", method: "POST" })
+    .reply(200, async ({ body }) => {
+      const request = await payload(body);
+      assert.deepEqual(request.tools[0].input_schema.required, required);
+      assert.equal(request.system, scanFormat.instructions);
+      return { content: [{ type: "tool_use", name: "record_analysis", input: result }] };
+    });
+  agent.get("https://api.openai.com")
+    .intercept({ path: "/v1/responses", method: "POST" })
+    .reply(200, async ({ body }) => {
+      const request = await payload(body);
+      assert.deepEqual(request.text.format.schema.required, required);
+      assert.equal(request.instructions, scanFormat.instructions);
+      return { status: "completed", output: [{ type: "message", role: "assistant",
+        content: [{ type: "output_text", text: expected }] }] };
+    });
+  const signal = new AbortController().signal;
+  assert.equal(await nvidia("Compare", "[]", signal, [], undefined, scanFormat), expected);
+  assert.equal(await claude("Compare", "[]", signal, [], scanFormat), expected);
+  assert.equal(await openAI("Compare", "[]", signal, [], scanFormat), expected);
   agent.assertNoPendingInterceptors();
 });

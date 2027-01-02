@@ -25,6 +25,22 @@ const spec = {
     { name: "System", description: "Health, records, status" },
   ],
   paths: {
+    "/api/day-trader": {
+      get: { tags: ["Market"], summary: "Scan stocks, replay a session or check public records",
+        description: "Verified members. Use scan for up to 12 US stocks, study for a single session, records for federal contracts, lobbying and short volume, research for news and optional SEC data, or house for reports by member.",
+        parameters: [
+          {name:"mode",in:"query",schema:{type:"string",enum:["scan","study","records","research","house"]}},
+          {name:"symbols",in:"query",schema:{type:"string"},description:"Comma-separated for scan. One stock for study, records or research."},
+          {name:"member",in:"query",schema:{type:"string"}},
+          {name:"date",in:"query",schema:{type:"string",format:"date"}},
+          {name:"stop",in:"query",schema:{type:"string",enum:["mid","low"]}},
+          {name:"reward",in:"query",schema:{type:"number",minimum:1,maximum:5,multipleOf:0.5}},
+          {name:"until",in:"query",schema:{type:"string",enum:["flat","close"]}},
+        ],
+        responses: {"200":{description:"Requested data and source availability"},"400":{description:"Invalid selection"},
+          "401":{description:"Sign-in required"},"429":{description:"Request limit reached"},"503":{description:"Source unavailable"}},
+      },
+    },
     "/api/alerts": {
       get: { tags: ["Workspace"], summary: "List your price and reference reminders",
         responses: { "200": { description: "Alerts and plan limit" }, "401": { description: "Sign-in required" } } },
@@ -134,17 +150,18 @@ const spec = {
     "/api/analyst": {
       post: {
         tags: ["AI"],
-        summary: "Stream AI analysis for a question about an asset",
+        summary: "Stream a market scan, comparison or single-asset analysis",
         requestBody: {
           required: true,
           content: {
             "application/json": {
               schema: {
                 type: "object",
-                required: ["q", "s"],
+                required: ["q"],
                 properties: {
                   q: { type: "string", description: "Question (max 300 chars)" },
-                  s: { type: "string", description: "Asset symbol" },
+                  s: { type: "string", description: "Optional chart context. Omit for all markets." },
+                  previous: { type: "array", items: { type: "string" }, description: "Previous symbols for follow-up questions" },
                   period: { type: "string", description: "Time period (1W, 1M, 3M, 6M, 1Y, All)" },
                   history: { type: "array", description: "Conversation history" },
                   image: { type: "string", description: "Base64 data URL of chart image" },
@@ -154,7 +171,7 @@ const spec = {
           },
         },
         responses: {
-          "200": { description: "Progress events followed by a final validated signal, SHA-256 hash, explanation and source figures, or a safe error." },
+          "200": { description: "Progress events followed by a market scan or a validated signal with source figures, or a safe error." },
           "401": { description: "Sign in required" },
           "429": { description: "Daily limit reached or analyst busy" },
         },
@@ -163,24 +180,25 @@ const spec = {
     "/api/ask": {
       post: {
         tags: ["AI"],
-        summary: "Ask AI about an asset (non-streaming)",
+        summary: "Ask AI about markets (non-streaming)",
         requestBody: {
           required: true,
           content: {
             "application/json": {
               schema: {
                 type: "object",
-                required: ["q", "s"],
+                required: ["q"],
                 properties: {
                   q: { type: "string", description: "Question" },
-                  s: { type: "string", description: "Asset symbol" },
+                  s: { type: "string", description: "Optional chart context. Omit for all markets." },
+                  previous: { type: "array", items: { type: "string" }, description: "Previous symbols for follow-up questions" },
                 },
               },
             },
           },
         },
         responses: {
-          "200": { description: "Validated signal, SHA-256 hash, explanation and source figures" },
+          "200": { description: "Market scan or validated signal with explanation and source figures" },
           "502": { description: "Signal validation failed twice" },
         },
       },

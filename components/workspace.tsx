@@ -5,13 +5,14 @@ import {
   RefreshCw,
   LayoutDashboard,
   ChartCandlestick,
+  Radar,
   Star,
   BookOpen,
   Bookmark,
   NotebookPen,
   Settings,
   Palette,
-  CircleHelp,
+  LifeBuoy,
   Search,
   PanelLeft,
   ChevronDown,
@@ -53,6 +54,7 @@ import { levelNames } from "../lib/alert-rules";
 import { Prism, useRecords } from "./snapshot";
 import { Explorer, InstrumentView, findList, useList } from "./explorer";
 import { Reader } from "./reader";
+import { DayTrader } from "./day-trader";
 import { LatestSignal, SignalLog, useSignals } from "./signal/log";
 import { OnboardingFlow } from "./onboarding/flow";
 import { isForex, fxPrice, marketSlug, pairFromSlug } from "../lib/forex/pairs";
@@ -63,40 +65,20 @@ import { browserUsage } from "./browser-usage";
 
 import { Chart, Spark } from "./chart";
 
-const pages = [
-  "Dashboard",
-  "Markets",
-  "Watchlist",
-  "Reasoning Ledger",
-  "Saved insights",
-  "Notebook",
-  "Prysm Analyst",
-  "Settings",
-  "Help",
+const navigation = [
+  { name: "Dashboard", route: "", icon: LayoutDashboard },
+  { name: "Markets", route: "markets", icon: ChartCandlestick },
+  { name: "Watchlist", route: "watchlist", icon: Star },
+  { name: "Reasoning Ledger", route: "ledger", icon: BookOpen },
+  { name: "Saved insights", route: "saved", icon: Bookmark },
+  { name: "Notebook", route: "notebook", icon: NotebookPen },
+  { name: "Prysm AI", route: "analyst", icon: Sparkles },
+  { name: "Settings", route: "settings", icon: Settings },
+  { name: "Help", route: "help", icon: LifeBuoy },
+  { name: "Day Trader", route: "day-trader", icon: Radar },
 ];
-const icons = [
-  RefreshCw,
-  LayoutDashboard,
-  ChartCandlestick,
-  Star,
-  BookOpen,
-  Bookmark,
-  NotebookPen,
-  Sparkles,
-  Settings,
-  CircleHelp,
-];
-const routes = [
-  "",
-  "markets",
-  "watchlist",
-  "ledger",
-  "saved",
-  "notebook",
-  "analyst",
-  "settings",
-  "help",
-];
+const pages = navigation.map(item => item.name);
+const routes = navigation.map(item => item.route);
 import { Coin } from "./coin";
 function Icon({
   title,
@@ -229,6 +211,7 @@ export default function Workspace({
     setP((prev) => ({ ...prev, ...v }));
   }
   const [page, setPage] = useState(0),
+    [analystDraft, setAnalystDraft] = useState(""),
     [modal, show] = useState(""),
     [query, search] = useState(""),
     [category, filter] = useState("All");
@@ -345,6 +328,7 @@ export default function Workspace({
     show(m);
   }
   function go(i: number) {
+    setAnalystDraft("");
     if (i === 7 && !browserOnly && !sync.startsWith("Sync failed")) {
       void pending.current.then(() => location.assign("/settings"));
       return;
@@ -360,6 +344,7 @@ export default function Workspace({
   }
   useEffect(() => {
     const route = () => {
+      setAnalystDraft("");
       filter("All");
       const part = location.pathname.split("/")[2] || "";
       if (part === "settings" && !browserOnly) {
@@ -598,12 +583,14 @@ export default function Workspace({
     notify(saved.includes(item.id) ? "Insight removed" : "Insight saved");
   }
   function nav(i: number) {
-    const I = icons[i];
+    const I = navigation[i].icon;
     return (
       <button
         key={i}
         onClick={() => go(i)}
         title={pages[i]}
+        aria-label={pages[i]}
+        data-route={routes[i]}
         aria-current={page === i ? "page" : undefined}
         className={"navitem " + (page === i ? "active" : "")}
       >
@@ -828,6 +815,7 @@ export default function Workspace({
             className="row"
             onClick={() => {
               go(6);
+              setAnalystDraft(`What does the ${s} chart suggest for the next session?`);
             }}
           >
             <Sparkles size={14} />
@@ -903,7 +891,7 @@ export default function Workspace({
         </button>
         <nav>
           <label>Workspace</label>
-          {[0, 1, 2, 3].map(nav)}
+          {[0, 6, 9, 1, 2, 3].map(nav)}
           <label>Library</label>
           {[4, 5].map(nav)}
           <a href="/scorecard" title="Scorecard" className="navitem">
@@ -912,24 +900,6 @@ export default function Workspace({
           </a>
         </nav>
         <div className="sidebottom">
-          <button
-            className="promo"
-            onClick={() => go(6)}
-            aria-label="Open Prysm Analyst"
-          >
-            <img
-              className="prysmMark"
-              src="/mark.svg"
-              width="42"
-              height="44"
-              alt=""
-            />
-            <strong>Prysm Analyst</strong>
-            <span className="primary row">
-              <Sparkles size={16} />
-              Ask Prysm
-            </span>
-          </button>
           {nav(7)}
           {nav(8)}
         </div>
@@ -1016,9 +986,15 @@ export default function Workspace({
             </button>
           </div>
         </header>
-        <div className="content">
+        <div className={page === 6 ? "content analystPage" : "content"}>
           <div className="row between heading">
             <h1>{page === 0 ? "Market overview" : pages[page]}</h1>
+            {page === 6 && <button className="link row" onClick={() => go(9)}><Radar />Day Trader</button>}
+            {page === 0 && (
+              <button className="primary askShortcut" onClick={() => go(6)} aria-label="Ask Prysm AI">
+                <Sparkles /><span>Ask Prysm</span>
+              </button>
+            )}
             {page === 5 ? (
               <button className="primary" onClick={() => edit()}>
                 <Plus />
@@ -1180,10 +1156,12 @@ export default function Workspace({
                 () => edit(),
               )
             ))}
+          {page === 9 && ready && <DayTrader key={user.id} owner={user.id} watch={watch}
+            ask={q => { go(6); setAnalystDraft(q); }} />}
           {page === 6 && ready && (
             <Reader
               owner={user.id}
-              s={s}
+              draft={analystDraft}
               period={period}
               initial={p.thread}
               saveThread={preferences?.saveHistory === false ? undefined : (thread) => update({ thread })}
@@ -1192,11 +1170,10 @@ export default function Workspace({
                   id: 0,
                   title: v.q.slice(0, 100),
                   text: [v.a, v.facts, v.citation].join("\n"),
-                  s: v.s || s,
+                  s: v.s || "Markets",
                   day: v.day || today,
                 })
               }
-              switchAsset={() => open("asset")}
             />
           )}
           {page === 7 && (
@@ -1269,6 +1246,14 @@ export default function Workspace({
           {page === 8 && (
             <section className="panel info">
               <h2>Exploring Prysm</h2>
+              <h3>Ask Prysm AI</h3>
+              <p>
+                Ask for an outlook across all markets to scan 30 instruments in
+                crypto, US stocks, forex and metals. Name a group or compare
+                symbols like BTC, NVDA and EUR/USD in the same question.
+                Open a result for a fresh, detailed verdict. A Wait reading
+                means the evidence is unclear or the data can’t support a call.
+              </p>
               <p>
                 Pick a symbol to change the chart. Use the arrow keys on the
                 chart to inspect an interval, or press Ctrl / ⌘ + K to find
@@ -1363,7 +1348,7 @@ export default function Workspace({
             )}
             {modal === "search" &&
               pages.map((v, i) => {
-                const I = icons[i];
+                const I = navigation[i].icon;
                 return match(v) ? (
                   <button key={v} onClick={() => go(i)}>
                     <I />
@@ -1378,10 +1363,7 @@ export default function Workspace({
                 onClick={() => {
                   if (modal === "watch") toggle("watch", v);
                   else if (!assets.includes(v)) openMarket(v);
-                  else if (page === 6 && modal === "asset") {
-                    update({ s: v });
-                    close();
-                  } else select(v);
+                  else select(v);
                 }}
               >
                 <Coin s={v} />
@@ -1457,7 +1439,7 @@ export default function Workspace({
                   <ArrowRight />
                 </button>
                 <button onClick={() => go(8)}>
-                  <CircleHelp />
+                  <LifeBuoy />
                   How market updates work
                   <ArrowRight />
                 </button>
@@ -1592,6 +1574,7 @@ export default function Workspace({
                 value={draft.s}
                 onChange={(e) => write({ ...draft, s: e.target.value })}
               >
+                {!assets.includes(draft.s) && <option>{draft.s}</option>}
                 {assets.map((v) => (
                   <option key={v}>{v}</option>
                 ))}

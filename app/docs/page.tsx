@@ -22,6 +22,35 @@ export default function Page() {
         link and return to check your status. Accounts and subscriptions are
         separate across providers.
       </p>
+      <h2>Ask Prysm AI</h2>
+      <p>
+        Open <a className="quietlink" href="/app/analyst">Prysm AI</a> and ask
+        “Where is momentum strongest?” to scan 30 instruments across crypto,
+        US stocks, forex and metals. You can also ask “Compare BTC, NVDA and gold”
+        or “What could reverse the trend in EUR/USD?”
+      </p>
+      <p>
+        Expand a market group to review each next-session outlook and the quote behind it.
+        Wait can mean a closed market, delayed data or insufficient evidence.
+        Each scan is a snapshot. Select a row for a fresh, detailed analysis.
+        If AI analysis is unavailable, a labelled technical screen compares
+        prices with their 20-day averages and checks momentum using RSI.
+      </p>
+      <h2>Practice a day trade</h2>
+      <p>
+        Open <a className="quietlink" href="/app/day-trader">Day Trader</a> and choose a US stock.
+        The scanner checks for a completed five-minute close above the first 15 minutes’ high.
+        Open Plan &amp; replay to choose a date, stop and target. Time Machine compares
+        10,000 simulated paths with earlier sessions where the same setup occurred.
+        Results exclude trading costs and can differ from actual fills.
+      </p>
+      <p>
+        Review the budget and risk limits before confirming a paper ticket. The paper journal
+        stays in this browser. Historical tickets are for practice. No brokerage orders are sent.
+        Public data shows FINRA short volume, federal contracts and lobbying reports.
+        House filings links to the original reports by member. Check filing dates and names;
+        disclosures can arrive weeks after a transaction.
+      </p>
       <h2>Read a price</h2>
       <p>
         The price is the latest provider quote. The chart shows candles, which
@@ -103,11 +132,11 @@ export default function Page() {
         notes, saved conversations, settings and watchlists are stored in
         Supabase for existing Supabase accounts and on the Prysm server for
         Google, Firebase and passkey accounts. If a hosted AI provider is
-        configured, your question and selected market record are sent to that
-        provider. These workspaces are separate. The server tracks daily usage
-        counts and processes screenshots temporarily for text recognition. Saved
+        configured, your question, recent chat history and relevant market records
+        are sent to that provider. These workspaces are separate. The server tracks daily usage
+        counts and sends submitted screenshots to NVIDIA for analysis. Saved
         comparisons and their images are kept in this browser. Delete them in
-        Analyses before leaving a shared device. Do not include personal
+        Saved charts before leaving a shared device. Do not include personal
         information. Export your work or reset it in Settings.
       </p>
       <a className="quietlink" href="/status">

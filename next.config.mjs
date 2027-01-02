@@ -74,7 +74,7 @@ export default {
     return [
       {
         source:
-          "/app/:section(markets|analyst|settings|watchlist|saved|notebook|ledger|help)",
+          "/app/:section(markets|analyst|day-trader|settings|watchlist|saved|notebook|ledger|help)",
         destination: "/app",
       },
       { source: "/app/markets/:symbol", destination: "/app" },

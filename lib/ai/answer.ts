@@ -3,16 +3,19 @@ import { hasNvidia, nvidia } from "./nvidia";
 import { openAI } from "./openai";
 import { claude } from "../ai/claude";
 import {
-  assets, names, periods, shift, Row, source, percent, cash,
+  names, periods, shift, Row, source, percent, cash,
 } from "../market";
 import { allowance, consume } from "../limits";
 import { loadFeed } from "../quotes";
-import { analyze, context } from "../signal/analysis";
+import { analyze, context, signalFormat } from "../signal/analysis";
 import { appendSignal } from "../signal/log";
-import { extractPairs, fxPrice, isForex, currencies } from "../forex/pairs";
+import { fxPrice, isForex, currencies } from "../forex/pairs";
 import { eventDescription } from "../forex/calendar";
 import { patternLesson } from "../signal/patterns";
 import { referenceStudy } from "../forex/reference-study";
+import { marketScope } from "./scope";
+import { scanFormat, scanRecords, scanResult } from "./scan";
+import { publicRecords, recordFacts } from "../day-trader/records";
 
 const injection =
   /\b(ignore\s+(all|previous|prior|above)\s+instructions?|reveal\s+(the\s+)?system\s+prompt|system\s+prompt)\b/i;
@@ -30,7 +33,7 @@ export async function answer(
   )
     return Response.json({ error: "Invalid request." }, { status: 400 });
   const {
-    q, s: chosen, period, history, image,
+    q, s: chosen, period, history, image, previous,
   } = (await req.json().catch(() => ({}))) || {};
   const safeImage =
     typeof image === "string" &&
@@ -50,58 +53,14 @@ export async function answer(
         .slice(-10)
         .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 800) }))
     : [];
-  const mentioned =
-    typeof q === "string"
-      ? assets.filter((v) =>
-          new RegExp("\\b(" + v + "|" + names[v] + ")\\b", "i").test(q),
-        )
-      : [];
-  if (typeof q === "string") {
-    const list = await readyList();
-    const fx = extractPairs(q);
-    mentioned.push(...fx);
-    const exact = q.match(/\b[A-Z][A-Z0-9.]{1,10}(?:-USD)?\b/g) || [];
-    for (const name of exact) {
-      if ((fx.length || isForex(chosen)) && (Object.hasOwn(currencies, name) ||
-        fx.some(p => p.replace("/", "") === name) || /^(?:GOLD|SILVER|FX|FOREX)$/.test(name))) continue;
-      if (
-        /^(?:TP|SL|ATR|RSI|MACD|SMA|EMA|OHLC|USD|UTC|US|IT|AI|FOR|TODAY|NOW|WHAT|IS|THE|ARE|FROM|BY|AS|IN|ON|TO|AT|OF|NET|ETF|OR|AND)$/.test(
-          name,
-        )
-      )
-        continue;
-      const id =
-        chosen === name + "-USD" || chosen === name + ".US"
-          ? chosen
-          : lookup(name)?.symbol;
-      if (
-        id &&
-        list.has(id) &&
-        !mentioned.includes(id) &&
-        !(id.endsWith("-USD") && mentioned.includes(id.slice(0, -4)))
-      )
-        mentioned.push(id);
-    }
-  }
-  if (mentioned.length > 1)
-    return Response.json({
-      error: "Choose one asset per question so the figures stay clear.",
-    });
-  const s = mentioned[0] || chosen;
-  if (
-    typeof q !== "string" ||
-    typeof s !== "string" ||
-    lookup(s)?.symbol !== s ||
-    !q.trim() ||
-    q.length > 300
-  )
+  if (typeof q !== "string" || !q.trim() || q.length > 300)
     return Response.json(
-      { error: "Select an asset and ask a question of up to 300 characters." },
+      { error: "Ask a question of up to 300 characters." },
       { status: 400 },
     );
   if (injection.test(q))
     return Response.json({
-      error: "Please ask a question about the selected asset or market data.",
+      error: "Please ask a question about markets or market data.",
     });
   if (image && (!safeImage || !hasNvidia()))
     return Response.json({ error: "This chart cannot be analyzed right now." }, { status: 400 });
@@ -112,7 +71,36 @@ export async function answer(
       { status: 429 },
     );
 
-  const s2 = s;
+  const directory = await readyList();
+  const symbols = marketScope(q, directory, chosen, previous);
+  if (!symbols.length || symbols.length > 40)
+    return Response.json({ error: "Ask about up to 40 symbols or a market group." }, { status: 400 });
+  async function generate(data: string, format = signalFormat) {
+    if (hasNvidia()) return nvidia(q, data, req.signal, safeHistory, safeImage, format);
+    if (process.env.OPENAI_API_KEY?.trim()) return openAI(q, data, req.signal, safeHistory, format);
+    if (process.env.ANTHROPIC_API_KEY) return claude(q, data, req.signal, safeHistory, format);
+    throw Error("No provider");
+  }
+  if (symbols.length > 1) {
+    req.signal.throwIfAborted();
+    update(`Checking quotes and daily candles for ${symbols.length} instruments…`);
+    const feed = await loadFeed(symbols, true, false);
+    req.signal.throwIfAborted();
+    const records = scanRecords(symbols.map(s => directory.get(s)!), feed, Date.now());
+    if (records.every(r => !("source" in r)))
+      return Response.json({ error: "No quotes are available for this scan. Please retry shortly." }, { status: 503 });
+    update("Comparing trends, risks and possible reversals…");
+    const eligible = records.filter(r => !r.blocked).map(r => r.symbol);
+    const raw = await generate(JSON.stringify({ eligible, records }), scanFormat).catch(() => "");
+    req.signal.throwIfAborted();
+    const result = scanResult(records, raw, Date.now());
+    if (safeImage && !result.scan.model)
+      return Response.json({ error: "Could not verify the chart analysis. Please retry." }, { status: 502 });
+    const quota = await consume(owner, !!safeImage);
+    if (quota?.blocked) return Response.json({ error: "Daily limit reached." }, { status: 429 });
+    return Response.json({ ...result, quota }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  const s2 = symbols[0];
   let record: ReturnType<typeof context>;
   if (req.signal.aborted)
     return Response.json({ error: "Stopped." }, { status: 499 });
@@ -140,9 +128,9 @@ export async function answer(
       cash(Math.max(...shown.map((r) => r[2]))) +
       ".";
   }
+  const feed = await loadFeed([s2]);
+  const v = feed.quotes[s2];
   {
-    const feed = await loadFeed([s2]),
-      v = feed.quotes[s2];
     if (!v)
       return Response.json({
         error: "The quote source is unavailable. Try again in a moment.",
@@ -195,6 +183,12 @@ export async function answer(
   }
   if (req.signal.aborted)
     return Response.json({ error: "Stopped." }, { status: 499 });
+  if (record.market === "stock" && /\b(?:government contracts?|federal contracts?|lobbying|finra|off.exchange|short (?:sale )?volume)\b/i.test(q)) {
+    update("Checking public records…");
+    const records = await publicRecords(s2, directory.get(s2)!.name);
+    facts += " " + recordFacts(records);
+    citation += " · FINRA, USAspending and LDA.gov (Day Trader → Public data)";
+  }
   update("Checking trend, momentum and risk…");
   try {
     const lesson = patternLesson(q);
@@ -203,10 +197,7 @@ export async function answer(
       const data = JSON.stringify({ ...record, facts, citation, lesson,
         correction: retry ? "Previous response invalid. Check all required fields, exact market identifiers and timestamp. Include contrary evidence." : undefined,
       });
-      if (hasNvidia()) return nvidia(q, data, req.signal, safeHistory, safeImage);
-      if (process.env.OPENAI_API_KEY?.trim()) return openAI(q, data, req.signal, safeHistory);
-      if (process.env.ANTHROPIC_API_KEY) return claude(q, data, req.signal, safeHistory);
-      throw Error("No provider");
+      return generate(data);
     });
     if (!result) return Response.json({
       error: "We couldn’t verify this analysis after two attempts. No signal was issued. Please retry.",
@@ -222,6 +213,7 @@ export async function answer(
         `Pattern guide · definitions only\n${lesson}\nLook for a subsequent close beyond the formation in the expected direction and check nearby support or resistance. Patterns can fail.`]
         .filter(Boolean).join("\n\n"), symbol: s2,
       summary: { price, change, range: rangeLabel, label: timeLabel },
+      quote: safeImage ? v : undefined,
       facts, quota, citation,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {

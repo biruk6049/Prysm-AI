@@ -82,19 +82,24 @@ Supabase sessions use server-managed HTTP-only cookies, marked Secure on HTTPS. 
 
 ### AI
 
-To use OpenAI, configure a new OPENAI_API_KEY in your server secret manager and restart the app. The default OPENAI_MODEL is gpt-4.1-mini. Never expose the key to the client. A configured key selects the Responses API with storage disabled. Only the question and market record are supplied as input. OpenAI API charges can apply. Do not include sensitive information in prompts. The app checks returned numbers against the source. A failed provider request does not silently switch to another hosted provider.
+Prysm AI accepts a question without a symbol. Broad questions scan the 30 built-in instruments (7 crypto, 9 US stocks, 12 forex pairs and 2 metals). Name a market group or compare individual tickers, including available symbols from the extended directory. Each scan uses one message. The app checks quote freshness, trading hours, scheduled news and completed candles before displaying directional outlooks. Scans are timestamped snapshots. Single-symbol questions use the detailed signal and ledger workflow.
 
-With both hosted keys unset, Prysm uses Qwen3-1.7B through node-llama-cpp on a CPU. Use a supported platform with native bindings, several GB of available RAM and a persistent Node process. The first response can take longer while the model loads. Download the model separately.
+Set a server-side provider key and restart the app. Selection order is NVIDIA_API_KEY, OPENAI_API_KEY (Responses API with storage disabled), then ANTHROPIC_API_KEY. Optional model settings are NVIDIA_MODEL, OPENAI_MODEL and ANTHROPIC_MODEL. The question, recent chat history and relevant market records go to the configured provider. API charges can apply. Provider failures never switch to another hosted service.
 
-```sh
-mkdir -p models
-curl -fL --retry 2 https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf -o models/qwen.gguf
-echo 'b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897  models/qwen.gguf' | sha256sum --check
-```
+If no provider is available or the response fails validation, multi-symbol text scans show a labelled technical screen using the 20-day moving average and 14-day RSI. Single-symbol AI verdicts require a configured provider.
 
-Alternatively, set ANTHROPIC_API_KEY and optionally ANTHROPIC_MODEL to use the Claude connector. This sends questions and the selected record to that service and can incur usage charges. Keep the key unset to use the local model. The Claude path is unverified in the private preview. Update the privacy notice before enabling external processing.
+The Analyst is for education only. Check figures and interpretations independently. Submitted screenshots (up to 3 MB each) go to the configured NVIDIA vision model alongside relevant market data. Remove personal information before submitting. Explicitly saved comparisons and images stay in browser IndexedDB, scoped by workspace, and can be deleted individually in Saved charts.
 
-The Analyst is for education only. Check figures and interpretations independently. Submitted screenshots (up to 3 MB each) go to the configured NVIDIA vision model alongside data for the selected asset. Remove personal information and confirm the symbol before submitting. Explicitly saved comparisons and images stay in browser IndexedDB, scoped by workspace, and can be deleted individually in Analyses.
+### Day Trader
+
+Open `/app/day-trader` with a verified account. The [MIT-licensed Day Trader skill](https://github.com/Jakeschincariol/day-trader-skill) is adapted in TypeScript ([notice](licenses/day-trader-skill.txt)). No Claude installation, Python runtime, Quiver subscription or brokerage connection is required.
+
+- Scan the nine built-in US stocks or up to 12 watchlist stocks. Search individual stocks from the active directory. Yahoo Finance supplies an unofficial, potentially delayed 60-day window of five-minute bars. Only completed regular-session bars count. The scanner refreshes while visible during market hours.
+- The first close above the initial 15-minute high sets a long-only example. Choose the range midpoint or low as stop and a reward multiple. Entries end 30 minutes before the close. The planned exit is five minutes before the close. Price reminders use Prysm’s ordinary quote checks and stay active until triggered or removed.
+- Time Machine simulates 10,000 paths with seed 19, resampling five-minute changes within two bars of the same time from at least 20 earlier full sessions. It separately tests the rule on those sessions. Stops win same-bar ties. Outcomes exclude fees, slippage and execution gaps. Neither simulation nor prior performance guarantees a result.
+- Paper tickets require confirmation, use whole shares and reserve risk and cash by session. Limits apply to the local browser journal, which is separate from the server signal ledger. Older sessions are historical practice. The journal never places orders.
+- Public data uses FINRA daily short-sale volume files, USAspending contracts, LDA.gov lobbying reports and the House Clerk’s disclosure index. Company names are matched against recent results; coverage can miss subsidiaries. House reports link to original PDFs by member. News links come from Yahoo RSS. Optional SEC financials require a descriptive `SEC_USER_AGENT` with a real contact email on the server. No paid data key is used. Check source terms and permitted display rights for your deployment.
+- Ask Prysm AI about one stock’s short volume, lobbying or federal contracts to include dated public figures. The existing AI provider and usage rules still apply.
 
 ### Start
 

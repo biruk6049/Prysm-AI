@@ -1,9 +1,9 @@
 import { fetch, EnvHttpProxyAgent } from "undici";
-import { instructions, outputSchema } from "../signal/analysis";
+import { signalFormat } from "../signal/analysis";
 import type { ChatTurn } from "./nvidia";
 
 const dispatcher = new EnvHttpProxyAgent();
-export async function claude(question: string, record: string, signal: AbortSignal, history: ChatTurn[]) {
+export async function claude(question: string, record: string, signal: AbortSignal, history: ChatTurn[], format = signalFormat) {
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     dispatcher, method: "POST", redirect: "error",
     headers: {
@@ -12,9 +12,9 @@ export async function claude(question: string, record: string, signal: AbortSign
     },
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001",
-      max_tokens: 1800, system: instructions,
+      max_tokens: format.tokens, system: format.instructions,
       messages: [...history, { role: "user", content: JSON.stringify({ record, question }) }],
-      tools: [{ name: "record_analysis", description: "Return the verdict and explanation.", input_schema: outputSchema }],
+      tools: [{ name: "record_analysis", description: "Return the requested market analysis.", input_schema: format.schema }],
       tool_choice: { type: "tool", name: "record_analysis", disable_parallel_tool_use: true },
     }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),

@@ -5,6 +5,7 @@ import type { Quote } from "../quotes";
 import { guard } from "./guard";
 import { completedDaily, playbook, scanPatterns } from "./patterns";
 import { AnalysisSchema, type Signal } from "./schema";
+import { dailySetups } from "../day-trader/setup";
 
 const patternNames = new RegExp(`\\b(?:${Object.keys(playbook).sort((a,b) => b.length-a.length).join("|")})\\b`, "gi");
 
@@ -15,14 +16,19 @@ Prefer WAIT for missing, closed, delayed or conflicting data. HOLD means an exis
 
 // Limit the wire schema to the common subset supported by the three providers.
 // Zod validates all length, range and timestamp constraints on the server.
-export const outputSchema = z.toJSONSchema(AnalysisSchema, {
-  target: "draft-7",
-  override({ jsonSchema }) {
-    for (const key of ["minimum", "maximum", "minLength", "maxLength", "pattern", "format", "minItems", "maxItems"])
-      delete jsonSchema[key];
-  },
-});
-delete outputSchema.$schema;
+export function wireSchema(schema: z.ZodType) {
+  const json = z.toJSONSchema(schema, {
+    target: "draft-7",
+    override({ jsonSchema }) {
+      for (const key of ["minimum", "maximum", "minLength", "maxLength", "pattern", "format", "minItems", "maxItems"])
+        delete jsonSchema[key];
+    },
+  });
+  delete json.$schema;
+  return json;
+}
+export const outputSchema = wireSchema(AnalysisSchema);
+export const signalFormat = { instructions, schema: outputSchema, tokens: 1800 };
 
 export function technicals(rows: Row[]) {
   const recent = rows.slice(-20);
@@ -54,6 +60,7 @@ export function context(quote: Quote, market: Signal["market"], rows: Row[]) {
     data_as_of: new Date(known ? quote.asOf! : quote.checked).toISOString(),
     timeSource: known ? "provider" : "fetch time only; trade time unknown",
     price: quote.price, blocked, technicals: technicals(closed), completedPatterns: scanPatterns(closed),
+    dailySetups: dailySetups(closed.map(r => r[4])),
   };
 }
 

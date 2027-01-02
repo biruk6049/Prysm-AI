@@ -1,6 +1,6 @@
 import { fetch, EnvHttpProxyAgent } from "undici";
 
-import { instructions, outputSchema } from "../signal/analysis";
+import { signalFormat } from "../signal/analysis";
 const dispatcher = new EnvHttpProxyAgent();
 type Output = {
   type: string;
@@ -12,6 +12,7 @@ export async function openAI(
   record: string,
   signal?: AbortSignal,
   history: { role: "user" | "assistant"; content: string }[] = [],
+  format = signalFormat,
 ) {
   const key = process.env.OPENAI_API_KEY?.trim()
     .replace(/,$/, "")
@@ -28,14 +29,14 @@ export async function openAI(
     },
     body: JSON.stringify({
       model: process.env.OPENAI_MODEL?.trim() || "gpt-4.1-mini",
-      instructions,
+      instructions: format.instructions,
       input: [
         ...history.map((m) => ({ role: m.role, content: m.content })),
         { role: "user", content: JSON.stringify({ record, question }) },
       ],
       store: false,
-      text: { format: { type: "json_schema", name: "analysis", strict: true, schema: outputSchema } },
-      max_output_tokens: 1800,
+      text: { format: { type: "json_schema", name: "analysis", strict: true, schema: format.schema } },
+      max_output_tokens: format.tokens,
     }),
     signal: AbortSignal.any([
       AbortSignal.timeout(24000),

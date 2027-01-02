@@ -79,7 +79,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Market Data:</strong> External market quote and historical
-          candle feeds used to ground responses.
+          candle feeds used to ground responses. Day Trader retrieves market and public records
+          from Yahoo Finance, FINRA, USAspending, LDA.gov, the House Clerk and, when configured,
+          SEC EDGAR. Requests may include a stock symbol or company name.
         </li>
         <li>
           <strong>Payments:</strong> PayPal (international USD) and Telebirr
@@ -91,8 +93,9 @@ export default function PrivacyPage() {
       <p>
         Prysm uses strictly necessary HTTP-only session cookies to keep you
         signed in and protect against cross-site request forgery. Local browser
-        storage and IndexedDB are used only for theme preference, dismissed UI
-        banners, and your device-local chart library.
+        storage and IndexedDB hold preferences, dismissed banners, local workspace
+        data, saved charts and confirmed Day Trader paper tickets. Clearing site data
+        deletes the local paper journal.
       </p>
 
       <h2>5. Security &amp; Retention</h2>

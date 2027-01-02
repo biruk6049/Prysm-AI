@@ -9,7 +9,10 @@ import {
   ZoomIn,
   Trash2,
   ScanLine,
-  ChevronDown,
+  Globe2,
+  Radar,
+  ArrowLeftRight,
+  ShieldCheck,
   ChartNoAxesCombined,
   Check,
   Bookmark,
@@ -21,12 +24,15 @@ import {
 } from "lucide-react";
 import { cash, names, percent } from "../lib/market";
 import type { Quote } from "../lib/quotes";
-import { Coin } from "./coin";
+import { MarketScan } from "./market-scan";
+import type { Scan } from "../lib/ai/scan";
 import { browserUsage } from "./browser-usage";
 import { SignalError, VerdictCard } from "./signal/verdict-card";
 import type { Verdict } from "../lib/signal/schema";
 import { isForex, fxPrice } from "../lib/forex/pairs";
 type Message = {
+  at?: number;
+  scan?: Scan;
   verdict?: Verdict;
   failed?: boolean;
   summary?: { price: string; change: string; range: string; label: string };
@@ -39,6 +45,7 @@ type Message = {
   day?: string;
 };
 type Analysis = {
+  scan?: Scan;
   verdict?: Verdict;
   failed?: boolean;
   id: string;
@@ -106,21 +113,21 @@ function CopyText({ text }: { text: string }) {
   );
 }
 export function Reader({
-  s = "BTC",
+  s,
+  draft = "",
   period = "1M",
   owner,
   initial = [],
   saveThread,
   saveNote,
-  switchAsset,
 }: {
   s?: string;
+  draft?: string;
   period?: string;
   owner: string;
   initial?: Message[];
   saveThread?: (m: Message[]) => void;
   saveNote?: (m: Message) => void;
-  switchAsset?: () => void;
 }) {
   const [messages, write] = useState(initial),
     [files, attach] = useState<{ file: File; src: string }[]>([]),
@@ -129,7 +136,7 @@ export function Reader({
     [history, show] = useState(false),
     [zoom, setZoom] = useState(""),
     [big, scale] = useState(false),
-    [q, ask] = useState(""),
+    [q, ask] = useState(draft),
     [error, fail] = useState(""),
     [drag, hover] = useState(false),
     [busy, wait] = useState(false),
@@ -137,8 +144,8 @@ export function Reader({
     [focus, setFocus] = useState(-1),
     [usage, meter] = useState("");
   const recent = messages.filter((m) => m.facts).at(-1);
-  const [follow, select] = useState(s);
-  useEffect(() => select(s), [s]);
+  const timeline = [...messages, ...results].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const empty = !messages.length && !results.length && step < 0;
   const input = useRef<HTMLInputElement>(null),
     ctrl = useRef<AbortController | null>(null),
     dialog = useRef<HTMLDialogElement>(null),
@@ -184,7 +191,7 @@ export function Reader({
     if (!el || !(messages.length || results.length || step >= 0)) return;
     const latest = el.querySelectorAll("article");
     const last = latest.item(latest.length - 1);
-    if (last && (messages.at(-1)?.verdict || results.at(-1)?.verdict))
+    if (last && step < 0 && (messages.at(-1)?.verdict || messages.at(-1)?.scan || results.at(-1)?.verdict || results.at(-1)?.scan))
       el.scrollTop += last.getBoundingClientRect().top - el.getBoundingClientRect().top;
     else el.scrollTop = el.scrollHeight;
   }, [messages, results, step]);
@@ -223,175 +230,104 @@ export function Reader({
     if (busy || (!question.trim() && !files.length)) return;
     const abort = (ctrl.current = new AbortController()),
       signal = AbortSignal.any([abort.signal, AbortSignal.timeout(150000)]);
+    const at = Date.now();
     wait(true);
     ask("");
     fail("");
     show(false);
+    const historyPayload = messages
+      .filter((m) => m.ai && m.q && m.a)
+      .slice(-5)
+      .flatMap((m) => [
+        { role: "user", content: m.q.slice(0, 400) },
+        { role: "assistant", content: m.a.slice(0, 800) },
+      ]);
+    async function request(prompt: string, image?: string) {
+      const response = await fetch("/api/analyst", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+        body: JSON.stringify({
+          q: prompt, s, period, image, history: historyPayload,
+          previous: image ? undefined : recent?.scan?.rows.map(r => r.symbol) ?? (recent?.s ? [recent.s] : undefined),
+        }),
+      });
+      if (response.status === 401) {
+        location.assign("/login?next=" + encodeURIComponent(location.pathname));
+      }
+      if (!response.ok || !response.body) throw Error();
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) throw Error("Missing analysis");
+        buffer += chunk.value;
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+        for (const frame of frames) {
+          const info = JSON.parse(frame.slice(6));
+          if (info.final) {
+            const v = info.final as Partial<Verdict> & {
+              answer?: string; error?: string; citation?: string; facts?: string; quota?: unknown;
+              symbol?: string; scan?: Scan; quote?: Quote; summary?: Message["summary"];
+            };
+            if (v.answer && v.quota === null) browserUsage(owner, image ? "image" : "text");
+            const verdict = v.signal && v.hash ? { signal: v.signal, hash: v.hash, reason: v.reason } : undefined;
+            if (verdict) window.dispatchEvent(new Event("prysm:signals"));
+            return { ...v, verdict, failed: !verdict && !v.scan, text: v.answer || v.error || "Analysis unavailable." };
+          }
+          if (image) progress(/Comparing|trend|verdict/.test(info.progress) ? 2 : 1);
+          else write([...messages, { at, q: question, a: info.progress }]);
+        }
+      }
+    }
     try {
       if (files.length) {
-        const done = new Set<string>();
         for (const [i, f] of files.entries()) {
           setFocus(i);
           progress(0);
-          // The vision model receives the chart directly; serverless has no OCR binary.
-          progress(1);
-          const key = follow,
-            current = await quote(key, signal);
-          progress(2);
+          const prompt = question.trim() && question !== "Compare with live price"
+            ? question.trim()
+            : "Analyze this chart alongside available market data, highlighting trend structure, key levels, bullish and bearish cases, and risks.";
+          const v = await request(prompt, f.src);
           const a: Analysis = {
             id: crypto.randomUUID(),
             owner,
             at: Date.now(),
             src: f.src,
-            s: key,
-            symbols: [key],
+            s: v.symbol || "Markets",
+            quote: v.quote,
+            verdict: v.verdict,
+            scan: v.scan,
+            failed: v.failed,
+            comment: [v.text, v.citation].filter(Boolean).join("\n\n"),
+            symbols: [],
             figures: [],
             label: "",
-            quote: current || undefined,
             question: question || "Compare with live price",
           };
           setResults((prev) => [...prev, a]);
-          done.add(f.src);
-          if (current) {
-            const promptText =
-              question &&
-              question.trim() &&
-              question !== "Compare with live price"
-                ? question.trim()
-                : "Analyze this chart image alongside the live market data, highlighting trend structure, key levels, bullish and bearish cases, and risks.";
-            const historyPayload = messages
-              .filter((m) => m.ai && m.q && m.a)
-              .slice(-5)
-              .flatMap((m) => [
-                { role: "user", content: m.q.slice(0, 400) },
-                { role: "assistant", content: m.a.slice(0, 800) },
-              ]);
-            const stream = await fetch("/api/analyst", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              signal,
-              body: JSON.stringify({
-                q: promptText,
-                s: key,
-                period,
-                image: f.src,
-                history: historyPayload,
-              }),
-            });
-            let finalData: Partial<Verdict> & {
-              answer?: string;
-              error?: string;
-              citation?: string;
-              quota?: unknown;
-            } | null = null;
-            if (stream.ok && stream.body) {
-              const rd = stream.body
-                .pipeThrough(new TextDecoderStream())
-                .getReader();
-              let buf = "";
-              while (true) {
-                const ch = await rd.read();
-                if (ch.done) break;
-                buf += ch.value;
-                const parts = buf.split("\n\n");
-                buf = parts.pop() || "";
-                for (const part of parts) {
-                  try {
-                    const info = JSON.parse(part.slice(6));
-                    if (info.final) finalData = info.final;
-                  } catch {}
-                }
-              }
-            }
-            if (finalData?.answer && finalData.quota === null)
-              browserUsage(owner, "image");
-            const comment = finalData
-              ? [finalData.answer || finalData.error, finalData.citation]
-                  .filter(Boolean)
-                  .join("\n\n")
-              : "Could not analyze this image right now.";
-            const verdict = finalData?.signal && finalData.hash
-              ? { signal: finalData.signal, hash: finalData.hash, reason: finalData.reason }
-              : undefined;
-            if (verdict) window.dispatchEvent(new Event("prysm:signals"));
-            setResults((prev) =>
-              prev.map((x) => (x.id === a.id ? { ...x, comment, verdict, failed: !verdict } : x)),
-            );
-          }
         }
-        attach((prev) => prev.filter((x) => !done.has(x.src)));
+        attach([]);
       } else {
         const record = {
+          at,
           q: question,
-          s: follow,
           day: new Date().toISOString().slice(0, 10),
         };
         write([...messages, { ...record, a: "Checking source data…" }]);
-        const historyPayload = messages
-          .filter((m) => m.ai && m.q && m.a)
-          .slice(-5)
-          .flatMap((m) => [
-            { role: "user", content: m.q.slice(0, 400) },
-            { role: "assistant", content: m.a.slice(0, 800) },
-          ]);
-        const response = await fetch("/api/analyst", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal,
-          body: JSON.stringify({
-            q: question,
-            s: follow,
-            period,
-            history: historyPayload,
-          }),
-        });
-        if (response.status === 401) {
-          location.assign(
-            "/login?next=" + encodeURIComponent(location.pathname),
-          );
-          return;
-        }
-        if (!response.ok || !response.body) throw Error();
-        const reader = response.body
-          .pipeThrough(new TextDecoderStream())
-          .getReader();
-        let buffer = "";
-        while (true) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          buffer += chunk.value;
-          const frames = buffer.split("\n\n");
-          buffer = frames.pop() || "";
-          for (const frame of frames) {
-            const info = JSON.parse(frame.slice(6)),
-              v = info.final;
-            if (v) {
-              if (v.answer && v.quota === null) browserUsage(owner, "text");
-              if (v.symbol) select(v.symbol);
-              const verdict = v.signal && v.hash ? { signal: v.signal, hash: v.hash, reason: v.reason } : undefined;
-              if (verdict) window.dispatchEvent(new Event("prysm:signals"));
-              const next = [
-                ...messages,
-                {
-                  ...record,
-                  s: v.symbol || follow,
-                  summary: v.summary,
-                  a: v.answer || v.error,
-                  ai: !!v.answer,
-                  verdict,
-                  failed: !verdict,
-                  citation: v.citation,
-                  facts: v.facts,
-                },
-              ].slice(-30);
-              write(next);
-              if (v.facts) saveThread?.(next.filter((m) => m.facts));
-            } else write([...messages, { ...record, a: info.progress }]);
-          }
-        }
+        const v = await request(question);
+        const next = [...messages, {
+          ...record, s: v.symbol, scan: v.scan, summary: v.summary, a: v.text,
+          ai: !!v.answer && (!v.scan || v.scan.model), verdict: v.verdict,
+          failed: v.failed, citation: v.citation, facts: v.facts,
+        }].slice(-30);
+        write(next);
+        if (v.facts) saveThread?.(next.filter((m) => m.facts));
       }
     } catch {
       if (!files.length) write(messages);
+      ask(question);
       fail(
         abort.signal.aborted
           ? "Analysis stopped."
@@ -425,7 +361,9 @@ export function Reader({
           <ZoomIn size={18} />
         </button>
         <small>{new Date(a.at).toLocaleString()}</small>
-        {a.figures.length > 0 ? (
+        {a.scan ? (
+          <MarketScan scan={a.scan} />
+        ) : !a.failed && a.figures.length > 0 ? (
           <>
             <b>From your screenshot</b>
             <p>
@@ -475,16 +413,16 @@ export function Reader({
               </select>
             </div>
           </>
-        ) : (
+        ) : !a.failed && v && (
           <p>
-            Compared with {a.s}, the selected asset. Check that it matches your
+            Compared with {a.s}. Check that it matches your
             screenshot.
           </p>
         )}
-        <b>{v?.reference ? "Daily reference" : "Market data"}</b>
-        <small className="r3source">
+        {v && <b>{v.reference ? "Daily reference" : "Market data"}</b>}
+        {v && <small className="r3source">
           {a.s} · {line}
-        </small>
+        </small>}
         {v && n > 0 && (
           <p className={Math.abs(delta) > 1 ? "r3warning" : ""}>
             The quote is {percent(delta)} from the selected label.{" "}
@@ -511,7 +449,7 @@ export function Reader({
                 : "Save analysis"}
             </button>
           )}
-          <CopyText text={[a.s, a.label, line, a.comment].join(" ")} />
+          <CopyText text={a.scan ? a.comment || "" : [a.s, a.label, line, a.comment].join(" ")} />
         </div>
         <small>
           {a.comment
@@ -544,17 +482,13 @@ export function Reader({
         </div>
       )}
       <div className="r3top">
-        <button className="row" disabled={!switchAsset} onClick={switchAsset}>
-          <Coin s={follow} />
-          {follow}
-          {switchAsset && <ChevronDown size={14} />}
-        </button>
+        <span className="row scanScope"><Globe2 size={17} />{s || "All markets"}</span>
         <div className="r3filters">
           <button aria-pressed={!history} onClick={() => show(false)}>
             Chat
           </button>
           <button aria-pressed={history} onClick={() => show(true)}>
-            Analyses
+            Saved charts
           </button>
         </div>
       </div>
@@ -565,7 +499,6 @@ export function Reader({
             disabled={busy}
             onClick={() => {
               write([]);
-              select(s);
               setResults([]);
               saveThread?.([]);
             }}
@@ -592,24 +525,30 @@ export function Reader({
           )
         ) : (
           <>
-            {!messages.length && !results.length && step < 0 && (
-              <div className="r3welcome">
-                <img
-                  className="prysmMark"
-                  src="/mark.svg"
-                  width="57"
-                  height="60"
-                  alt=""
-                />
-                <h2>Explore {names[follow] || follow} with Prysm</h2>
-                <p>
-                  Ask about the latest quote, or upload a chart for {follow} to
-                  compare it with available market data.
-                </p>
+            {empty && (
+              <div className="analystIntro">
+                <div className="prysmOrbit" aria-hidden="true">
+                  <img src="/mark.svg" width="32" height="34" alt="" />
+                </div>
+                <h2>{s ? `Explore ${names[s] || s}` : <>Where’s the <em>momentum?</em></>}</h2>
+                <p>{s ? "Ask about this chart or compare it with other markets."
+                  : "Scan crypto, US stocks, forex and metals, or name the assets you want to compare."}</p>
+                {!s && !files.length && <div className="scanStarters">
+                  {[
+                    { title: "Market scan", icon: Radar, prompt: "Which setups look strongest across all markets?" },
+                    { title: "Compare", icon: ArrowLeftRight, prompt: "Compare BTC, NVDA and gold for the next session." },
+                    { title: "Risk check", icon: ShieldCheck, prompt: "Which trends could reverse across all markets?" },
+                  ].map(({ title, icon: Icon, prompt }) => (
+                    <button key={title} title={prompt} onClick={() => send(prompt)} disabled={busy}>
+                      <span><Icon size={18} />{title}<ArrowUpRight size={15} /></span>
+                      <span className="promptText">{prompt}</span>
+                    </button>
+                  ))}
+                </div>}
               </div>
             )}
-            {messages.map((m, i) => (
-              <article key={i}>
+            {timeline.map((m, i) => "src" in m ? card(m) : (
+              <article key={m.at ?? i}>
                 <div className="question">{m.q}</div>
                 <div className="answerHead">
                   <img
@@ -619,14 +558,16 @@ export function Reader({
                     height="18"
                     alt=""
                   />
-                  Prysm AI {m.s && <span>{m.s}</span>}
-                  {busy && i === messages.length - 1 && (
+                  {m.scan && !m.scan.model ? "Prysm" : "Prysm AI"} {m.s && <span>{m.s}</span>}
+                  {busy && step < 0 && i === timeline.length - 1 && (
                     <LoaderCircle size={15} className="thinking" />
                   )}
                 </div>
                 {m.verdict ? <VerdictCard verdict={m.verdict} explanation={m.a} />
                   : m.failed ? <SignalError message={m.a} />
-                  : <p style={{ whiteSpace: "pre-line", lineHeight: 1.6 }}>{m.ai && "Archived analysis · "}{m.a}</p>}
+                  : <p style={{ whiteSpace: "pre-line", lineHeight: 1.6 }}>{m.ai && !m.scan && "Archived analysis · "}{m.a}</p>}
+                {m.scan && <MarketScan scan={m.scan} inspect={busy || files.length ? undefined :
+                  symbol => send(`Analyze ${symbol} and explain the risk and invalidation level.`)} />}
                 {m.summary && (
                   <div className="checkedQuote">
                     <div>
@@ -654,7 +595,7 @@ export function Reader({
                 {m.facts && (
                   <details className="sourceDetail">
                     <summary>View source figures</summary>
-                    <p className="facts">{m.facts}</p>
+                    <p className="facts" style={{ whiteSpace: "pre-line" }}>{m.facts}</p>
                   </details>
                 )}
                 {m.citation && <small className="r3source">{m.citation}</small>}
@@ -671,7 +612,6 @@ export function Reader({
                 )}
               </article>
             ))}
-            {results.map(card)}
             {step >= 0 && (
               <div className="r3steps">
                 <div className="r3shot scanning">
@@ -704,15 +644,16 @@ export function Reader({
       />
       {!history && (
         <>
-          <div className="r3chips">
+          {(!!files.length || !!s || !empty) && !busy && <div className="r3chips">
             {(files.length
               ? [
                   "Explain this chart",
                   "Compare with live price",
                   "Explain the daily range",
                 ]
-              : isForex(follow) ? ["Explain Three Black Crows", "Explain Bullish Harami", "Check stop loss and take profit"] : [
-                  "Latest price for " + follow,
+              : !s ? ["Scan all markets", "Compare BTC and ETH", "Forex outlook"]
+              : isForex(s) ? ["Explain Three Black Crows", "Explain Bullish Harami", "Check stop loss and take profit"] : [
+                  "Latest price for " + s,
                   "Explain volume",
                   recent ? "Explain the chart range" : "Summarize this session",
                 ]
@@ -729,7 +670,7 @@ export function Reader({
                 <ArrowUpRight size={13} />
               </button>
             ))}
-          </div>
+          </div>}
           <form
             className="r3compose"
             onSubmit={(e) => {
@@ -779,7 +720,7 @@ export function Reader({
                 maxLength={300}
                 value={q}
                 onChange={(e) => ask(e.target.value)}
-                placeholder={"Ask about " + follow + " or attach a chart…"}
+                placeholder={s ? `Ask about ${s}…` : "Ask about markets…"}
               />
               {busy ? (
                 <button
@@ -809,7 +750,8 @@ export function Reader({
                 {error}
               </span>
             ) : (
-              "PNG, JPG or WebP · Up to 3 images, 3 MB each · Charts go to NVIDIA for analysis. Remove personal details."
+              files.length ? "Up to 3 images, 3 MB each · Charts go to NVIDIA. Remove personal details."
+                : "Outlooks can change. Check prices and risks before acting."
             )}
           </small>
         </>

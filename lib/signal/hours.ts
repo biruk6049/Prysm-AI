@@ -4,7 +4,7 @@ const ny = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", hourCycle: "h23",
   year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
 });
-function eastern(ms: number) {
+export function eastern(ms: number) {
   const parts = Object.fromEntries(ny.formatToParts(ms).map(p => [p.type, Number(p.value)]));
   return { date: Date.UTC(parts.year, parts.month - 1, parts.day), minutes: parts.hour * 60 + parts.minute };
 }
@@ -33,7 +33,7 @@ function goodFriday(y: number) {
   return Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1) - 2 * day;
 }
 
-function stockClose(date: number) {
+export function stockClose(date: number) {
   const d = new Date(date), year = d.getUTCFullYear();
   const fixed = (month: number, n: number) => Date.UTC(year, month - 1, n);
   const observed = (month: number, n: number) => {

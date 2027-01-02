@@ -36,8 +36,8 @@ const features = [
   ],
   [
     ScanLine,
-    "Chart reader",
-    "Read labels from a screenshot and compare them with a sourced quote.",
+    "Prysm AI",
+    "Scan crypto, US stocks, forex and metals in one question. Compare symbols or attach a chart.",
     "/app/analyst",
   ],
   [
@@ -223,7 +223,7 @@ export default function Home({
             <div className="r3kicker">HOW IT WORKS</div>
             <h2>From signup to your first insight.</h2>
             <div className="r3stepshome">
-              {["Create your account", "Build a watchlist", "Ask Prysm AI"].map(
+              {["Create your account", "Ask Prysm AI", "Build a watchlist"].map(
                 (t, i) => (
                   <div key={t}>
                     <small>0{i + 1}</small>
@@ -232,8 +232,8 @@ export default function Home({
                       {
                         [
                           "Save a passkey on your device or confirm your email to get started.",
-                          "Pick the assets you follow. Prysm syncs your list across devices.",
-                          "Explore a chart, check the source behind an answer and save it to your notebook.",
+                          "Ask which markets look strongest, then check the quotes and risks behind each outlook.",
+                          "Keep the assets you want to follow together and save your observations in the notebook.",
                         ][i]
                       }
                     </p>
